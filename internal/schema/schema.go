@@ -23,11 +23,15 @@
 //
 // Two declarations stand outside the blocks:
 //
-//	service sqlbk
+//	service sqlbk id 0x0010
 //	include "sqlbk_types.kvp"
 //
 // service names the service a file declares: its commands grouped under a
-// name, which is what the generated names start from. include reads another
+// name, which is what the generated names start from. Its id, 0 when none is
+// written, tells its calls from those of other services that travel the same
+// way: the command of a call on the wire holds the id of its service in the
+// high 16 bits and the number of the command in the low 16. So a command
+// number fits in 16 bits. include reads another
 // file (its path relative to the one that includes it) into the same
 // declaration: names and numbers are checked over the whole, and a type may
 // be declared in any of the files. A file that declares a service is a
@@ -42,11 +46,11 @@
 //	names go server                    # one side of one language
 //	    service        = sqlbk_service
 //
-// The header is "names [lang [side]]", lang being go, c, harbour or *, and
+// The header is "names [lang [side]]", lang being go, c, harbour, xbase or *, and
 // side server, client or *; what is not written is any, and the most
 // specific section wins. Inside, "command name", "reply name" and "record
 // name" name the type of a block, * standing for all of them and, in the
-// name, for each one's own; "package" (Go), "prefix" (C and Harbour) and
+// name, for each one's own; "package" (Go), "prefix" (C, Harbour and Xbase++) and
 // "service" name the rest. A type is named per language, in a section with
 // no side: both sides of a language share its types.
 package schema
@@ -137,10 +141,10 @@ type Block struct {
 // Names is a section "names [lang [side]]": the names one implementation,
 // or all of them, give to what is generated.
 type Names struct {
-	Lang    string // go, c, harbour; "" for any
+	Lang    string // go, c, harbour, xbase; "" for any
 	Side    string // server, client; "" for any
 	Package string // the Go package
-	Prefix  string // what precedes a C or Harbour type with no name of its own
+	Prefix  string // what precedes a C, Harbour or Xbase++ type with no name of its own
 	Service string // the multiplexer (server) or the client object (client)
 	Types   []*TypeName
 	File    string
@@ -161,15 +165,24 @@ const (
 	Go      = "go"
 	C       = "c"
 	Harbour = "harbour"
+	Xbase   = "xbase" // Xbase++
 )
+
+// MaxCommand is the largest number a command takes: the command of a call
+// on the wire is the id of its service in the high 16 bits and this number
+// in the low 16. A record, which never travels as a call, takes any uint32.
+const MaxCommand = 0xFFFF
 
 // File is a whole declaration, blocks in the order written: those of the
 // file given and of every file it includes.
 type File struct {
 	Name    string // as given to Parse, for messages
 	Service string // the service it declares, "" for none
-	Blocks  []*Block
-	Names   []*Names
+	// ServiceID is the id of that service, 0 when it declares none: the high
+	// 16 bits of the command of each of its calls on the wire.
+	ServiceID uint16
+	Blocks    []*Block
+	Names     []*Names
 }
 
 // sections lists the names sections that apply to lang and side, the most
@@ -377,9 +390,9 @@ func (p *parser) read(name string, r io.Reader, included bool) error {
 		}
 		// service and include stand outside the blocks; a field of that
 		// name has its type and key after it
-		if tok[0] == "service" && (cur == nil || len(tok) == 2) {
-			if len(tok) != 2 {
-				return errf(n, "expected %q", "service name")
+		if tok[0] == "service" && (cur == nil || len(tok) == 2 || serviceID(tok)) {
+			if len(tok) != 2 && !serviceID(tok) {
+				return errf(n, "expected %q", "service name [id number]")
 			}
 			if !nameRe.MatchString(tok[1]) {
 				return errf(n, "service name %q: use lowercase letters, digits and _ (starting with a letter)", tok[1])
@@ -391,6 +404,13 @@ func (p *parser) read(name string, r io.Reader, included bool) error {
 				return errf(n, "service %s: the service is already declared (%s)", tok[1], f.Service)
 			}
 			f.Service = tok[1]
+			if serviceID(tok) {
+				id, err := parseServiceID(tok[3])
+				if err != nil {
+					return errf(n, "service %s: id %q is not a number of 16 bits (0..65535, or 0x0000..0xFFFF)", tok[1], tok[3])
+				}
+				f.ServiceID = id
+			}
 			continue
 		}
 		if tok[0] == "include" && (cur == nil || len(tok) == 2) {
@@ -450,16 +470,31 @@ func (p *parser) read(name string, r io.Reader, included bool) error {
 	return sc.Err()
 }
 
+// serviceID reports whether tok is "service name id number".
+func serviceID(tok []string) bool {
+	return len(tok) == 4 && tok[0] == "service" && tok[2] == "id"
+}
+
+// parseServiceID reads the id of a service: decimal, or hexadecimal after 0x.
+func parseServiceID(s string) (uint16, error) {
+	base := 10
+	if len(s) > 2 && (s[:2] == "0x" || s[:2] == "0X") {
+		s, base = s[2:], 16
+	}
+	id, err := strconv.ParseUint(s, base, 16)
+	return uint16(id), err
+}
+
 // namesHeader reads "names [lang [side]]".
 func namesHeader(tok []string) (*Names, error) {
-	const want = "names [go | c | harbour | *] [server | client | *]"
+	const want = "names [go | c | harbour | xbase | *] [server | client | *]"
 	if len(tok) > 3 {
 		return nil, fmt.Errorf("expected %q", want)
 	}
 	s := &Names{}
 	if len(tok) > 1 && tok[1] != "*" {
-		if tok[1] != Go && tok[1] != C && tok[1] != Harbour {
-			return nil, fmt.Errorf("names: unknown language %q (go, c, harbour or *)", tok[1])
+		if tok[1] != Go && tok[1] != C && tok[1] != Harbour && tok[1] != Xbase {
+			return nil, fmt.Errorf("names: unknown language %q (go, c, harbour, xbase or *)", tok[1])
 		}
 		s.Lang = tok[1]
 	}
@@ -477,7 +512,7 @@ func namesHeader(tok []string) (*Names, error) {
 func (s *Names) entry(tok []string, file string, line int) (done bool, err error) {
 	switch tok[0] {
 	case "package", "prefix", "service":
-		if len(tok) == 2 && tok[0] == "service" {
+		if tok[0] == "service" && (len(tok) == 2 || serviceID(tok)) {
 			return false, nil // the declaration of the service
 		}
 		if len(tok) != 3 || tok[1] != "=" {
@@ -495,7 +530,7 @@ func (s *Names) entry(tok []string, file string, line int) (done bool, err error
 			slot = &s.Package
 		case "prefix":
 			if s.Lang == Go {
-				return false, fmt.Errorf("names: prefix is of a c or harbour section (Go has package)")
+				return false, fmt.Errorf("names: prefix is of a c, harbour or xbase section (Go has package)")
 			}
 			slot = &s.Prefix
 		default:
@@ -613,6 +648,9 @@ func (f *File) check() error {
 		}
 		if baseTypes[b.Name] {
 			return errf(b.Line, "%s %s: the name is a type", b.Kind, b.Name)
+		}
+		if b.Kind == Command && b.Number > MaxCommand {
+			return errf(b.Line, "command %s: number %d does not fit in 16 bits (0..%d): the high 16 bits of a command on the wire are the id of its service", b.Name, b.Number, MaxCommand)
 		}
 		names[b.Name] = b
 		numbers[b.Number] = b

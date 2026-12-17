@@ -17,8 +17,9 @@ application's contract, the format only carries them.
 go get github.com/pablo-botella/kvpack
 ```
 
-- **20-byte header, 8 bytes per item.** `command`, `nitems`, `size`, `crc32`;
-  then `key`, `type`, `size`, value. Little-endian everywhere.
+- **24-byte header, 8 bytes per item, everything aligned to 8.** `command`,
+  `nitems`, `size`, `crc32`; then `key`, `type`, `size`, value.
+  Little-endian everywhere.
 - **Typed values plus nesting** — `int32`, `int64`, `ts` (Unix seconds),
   `text` (UTF-8), `bin`, `bool`, `float64`, `ds` (a day, `yyyymmdd`),
   `null` (present, no value) and `msg`: a whole message as a value, so a
@@ -38,12 +39,15 @@ go get github.com/pablo-botella/kvpack
 - **Any transport** — a message is bytes: an HTTP body, a socket, a file.
   `Read` takes exactly one from a stream, bounded.
 - **Names when you want them** — declare commands, replies and records once
-  in a `.kvp` file and the `kvpack` command generates Go structs, C structs
-  and Harbour classes that pack, unpack and check required fields.
+  in a `.kvp` file and the `kvpack` command generates Go structs, C structs,
+  Harbour classes and Xbase++ classes (over ot4xb)
+  that pack, unpack and check required fields. The classes of both are used in
+  the same way.
 - **Both ends of a call, still with no transport** — from the same file it
   generates a multiplexer for the side that serves (it finds the command of
   a message and calls the application's handler) and a call per command for
-  the side that asks. What carries the bytes in between is yours.
+  the side that asks. What carries the bytes in between is yours, and it
+  can carry several services at once: each call says which one it is for.
 
 ---
 

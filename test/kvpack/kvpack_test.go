@@ -15,7 +15,7 @@ import (
 // tests (capi/test_kvpack.c, capi/test_hbkvpack.prg): command 7 with
 // an int32 -2, an int64 1234567890123, a ts 1700000000, the text "héllo"
 // and the bytes 00 ff 10 under keys 1..5.
-const canonicalHex = "4b565001070000000500000045000000a12331480100010004000000feffffff0200020008000000cb04fb711f010000030003000800000000f1536500000000040004000600000068c3a96c6c6f050005000300000000ff10"
+const canonicalHex = "4b56500207000000050000005000000079ef4d43000000000100010004000000feffffff000000000200020008000000cb04fb711f010000030003000800000000f1536500000000040004000600000068c3a96c6c6f0000050005000300000000ff100000000000"
 
 func canonical() *kvpack.Message {
 	return kvpack.New(7).
@@ -31,7 +31,7 @@ func TestEncodeCanonical(t *testing.T) {
 	if got != canonicalHex {
 		t.Fatalf("encoding differs:\n got %s\nwant %s", got, canonicalHex)
 	}
-	if canonical().Size() != kvpack.HeaderSize+69 {
+	if canonical().Size() != kvpack.HeaderSize+80 {
 		t.Fatalf("Size = %d", canonical().Size())
 	}
 }
@@ -71,7 +71,7 @@ func TestDecodeCanonical(t *testing.T) {
 		t.Error("absent key said ok")
 	}
 	h, err := kvpack.DecodeHeader(b)
-	if err != nil || h.Command != 7 || h.Count != 5 || h.Size != 69 || h.CRC32 != 0x483123a1 {
+	if err != nil || h.Command != 7 || h.Count != 5 || h.Size != 80 || h.CRC32 != 0x434def79 {
 		t.Errorf("header: %+v %v", h, err)
 	}
 }
@@ -130,7 +130,7 @@ func TestNestedMessages(t *testing.T) {
 		t.Error("Message on a text said ok")
 	}
 	// a corrupt nested message is rejected by the parent's Decode
-	bad := kvpack.New(5).Add(1, kvpack.Msg, []byte("KVP\x01junk")).Encode()
+	bad := kvpack.New(5).Add(1, kvpack.Msg, []byte("KVP\x02junk")).Encode()
 	if _, err := kvpack.Decode(bad); !errors.Is(err, kvpack.ErrFormat) {
 		t.Errorf("corrupt nested: %v", err)
 	}
@@ -235,14 +235,91 @@ func TestDecodeRejectsStructure(t *testing.T) {
 	}{
 		{"nitems too big", tamper(func(b []byte) { b[8] = 6 })},
 		{"nitems too small", tamper(func(b []byte) { b[8] = 4 })},
-		{"int32 with size 3", tamper(func(b []byte) { b[24] = 3; b[8] = 5 })},
-		{"unknown type", tamper(func(b []byte) { b[22] = 99 })},
-		{"item size past end", tamper(func(b []byte) { b[len(b)-4-3] = 200 })},
+		{"int32 with size 3", tamper(func(b []byte) { b[28] = 3 })},
+		{"unknown type", tamper(func(b []byte) { b[26] = 99 })},
+		{"item size past end", tamper(func(b []byte) { b[92] = 200 })},
+		{"padding not zeros", tamper(func(b []byte) { b[36] = 1 })}, // after the int32 of key 1
+		{"last padding not zeros", tamper(func(b []byte) { b[len(b)-1] = 1 })},
+		{"reserved not zero", tamper(func(b []byte) { b[20] = 1 })},
+		{"size not a multiple of 8", tamper(func(b []byte) { b[12]-- })},
 	}
 	for _, c := range cases {
 		_, err := kvpack.Decode(c.b)
 		if !errors.Is(err, kvpack.ErrFormat) {
 			t.Errorf("%s: got %v, want ErrFormat", c.name, err)
+		}
+	}
+}
+
+// Every item and every value, those of a nested message and of a tuple
+// too, start at a multiple of 8 bytes from the start of the message.
+func TestAlignment(t *testing.T) {
+	ts := kvpack.NewTupleSet(kvpack.NewTupleDef().FieldMeta("a", kvpack.Text, []byte("m")).Field("sub", kvpack.Msg))
+	for _, s := range []string{"", "x", "1234567", "12345678", "123456789"} {
+		if err := ts.Add(s, kvpack.New(2).AddText(1, s)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := kvpack.New(1)
+	for n := 0; n <= 17; n++ {
+		m.AddText(uint16(n+1), "12345678901234567"[:n])
+	}
+	m.AddBool(20, true).AddNull(21).AddTupleSet(22, ts).AddMessage(23, kvpack.New(3).AddText(1, "abc"))
+	b := m.Encode()
+	if len(b)%8 != 0 || len(b) != m.Size() {
+		t.Fatalf("%d bytes, Size %d", len(b), m.Size())
+	}
+	got, err := kvpack.Decode(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := kvpack.HeaderSize
+	for _, it := range got.Items {
+		if at += kvpack.ItemSize; at%8 != 0 {
+			t.Errorf("key %d: value at %d", it.Key, at)
+		}
+		if !bytes.Equal(b[at:at+len(it.Value)], it.Value) {
+			t.Errorf("key %d: the value is not at %d", it.Key, at)
+		}
+		for at += len(it.Value); at%8 != 0; at++ {
+			if b[at] != 0 {
+				t.Errorf("key %d: padding % x", it.Key, b[at])
+			}
+		}
+	}
+	if at != len(b) {
+		t.Errorf("the items end at %d of %d", at, len(b))
+	}
+	rows, ok := got.TupleSet(22)
+	if !ok || len(rows.Rows) != 5 || rows.Rows[4][0] != "123456789" {
+		t.Errorf("tuples: %v %v", rows, ok)
+	}
+	if !bytes.Equal(got.Encode(), b) {
+		t.Error("encoding what was decoded gives other bytes")
+	}
+}
+
+// What version 2 adds to tuples and a decoder holds them to.
+func TestTupleLayoutRejects(t *testing.T) {
+	def := kvpack.NewTupleDef().Field("id", kvpack.Int32).Field("name", kvpack.Text)
+	row, err := def.EncodeRow(1, "Ana")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tamper := func(b []byte, at int) []byte {
+		b = append([]byte(nil), b...)
+		b[at]++
+		return b
+	}
+	for name, at := range map[string]int{"key of a field": 0, "padding of a field": 13, "padding at the end": len(row) - 1} {
+		if _, err := def.DecodeRow(tamper(row, at)); !errors.Is(err, kvpack.ErrFormat) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	enc := def.Encode()
+	for name, at := range map[string]int{"reserved": 4, "padding of a name": 18, "meta size": 12} {
+		if _, err := kvpack.DecodeTupleDef(tamper(enc, at)); !errors.Is(err, kvpack.ErrFormat) {
+			t.Errorf("definition, %s: %v", name, err)
 		}
 	}
 }
@@ -283,7 +360,7 @@ func TestRead(t *testing.T) {
 // Harbour tests: the types added after the first (bool, float64, ds).
 // Command 8: bool true (key 1), bool false (2), float64 1.5 (3), ds
 // "20261111" (4), null ds, 8 spaces (5).
-const canonical2Hex = "4b5650010800000005000000420000009000fc760100070001000000010200070001000000000300080008000000000000000000f83f0400090008000000323032363131313105000900080000002020202020202020"
+const canonical2Hex = "4b5650020800000005000000500000004e3187f10000000001000700010000000100000000000000020007000100000000000000000000000300080008000000000000000000f83f0400090008000000323032363131313105000900080000002020202020202020"
 
 func canonical2() *kvpack.Message {
 	return kvpack.New(8).AddBool(1, true).AddBool(2, false).AddFloat64(3, 1.5).
@@ -327,9 +404,9 @@ func TestCanonical2(t *testing.T) {
 
 func TestNewTypesValues(t *testing.T) {
 	base, _ := hex.DecodeString(canonical2Hex)
-	// value offsets: bool true at 28, the ds 20261111 at 62..69
+	// value offsets: bool true at 32, the ds 20261111 at 80..87
 	b := append([]byte(nil), base...)
-	b[28] = 2
+	b[32] = 2
 	if _, err := kvpack.Decode(reseal(b)); !errors.Is(err, kvpack.ErrFormat) {
 		t.Errorf("bool 2: %v", err)
 	}
@@ -345,7 +422,7 @@ func TestNewTypesValues(t *testing.T) {
 	// like SToD, a ds that is not a real day reads as the null date
 	for _, s := range []string{"20261311", "20261100", "20260230", "20250229", "00001111", "00000000", "2026111x", "2026    ", "        "} {
 		b := append([]byte(nil), base...)
-		copy(b[62:70], s) // the value of the ds under key 4
+		copy(b[80:88], s) // the value of the ds under key 4
 		m, err := kvpack.Decode(reseal(b))
 		if err != nil {
 			t.Errorf("%q: %v", s, err)
@@ -356,7 +433,7 @@ func TestNewTypesValues(t *testing.T) {
 		}
 	}
 	b = append([]byte(nil), base...)
-	copy(b[62:70], "20240229") // a leap day is a day
+	copy(b[80:88], "20240229") // a leap day is a day
 	if m, err := kvpack.Decode(reseal(b)); err != nil {
 		t.Errorf("29 feb 2024: %v", err)
 	} else if d, _ := m.Date(4); d.Day() != 29 {
@@ -376,7 +453,7 @@ func TestNewTypesValues(t *testing.T) {
 // canonical3Hex is the third reference encoding shared with the C and
 // Harbour tests: the null type. Command 9: int32 7 (key 1), null (2), an
 // empty text (3) -- a null is neither a zero nor an empty value.
-const canonical3Hex = "4b56500109000000030000001c000000a2ae13ae01000100040000000700000002000a00000000000300040000000000"
+const canonical3Hex = "4b56500209000000030000002000000001caf6a3000000000100010004000000070000000000000002000a00000000000300040000000000"
 
 func TestCanonical3(t *testing.T) {
 	enc := kvpack.New(9).AddInt32(1, 7).AddNull(2).AddText(3, "").Encode()
@@ -407,10 +484,10 @@ func TestCanonical3(t *testing.T) {
 	if v, ok := m.Text(3); !ok || v != "" {
 		t.Error("the empty text")
 	}
-	// a null carries no value: size 1 is refused (the size of key 2 is at 36;
-	// the byte it claims is taken from the next item, so nitems drops to 2)
+	// a null carries no value: size 1 is refused (the size of key 2 is at 44;
+	// the bytes it claims are the header of the next item, so nitems drops to 2)
 	b := append([]byte(nil), base...)
-	b[36] = 8
+	b[44] = 8
 	b[8] = 2
 	if _, err := kvpack.Decode(reseal(b)); !errors.Is(err, kvpack.ErrFormat) {
 		t.Errorf("null with a value: %v", err)
@@ -430,7 +507,7 @@ func TestCanonical3(t *testing.T) {
 // name text with meta "len=40", born ds) and two tuples: 1, "Ana",
 // 1980-01-15 and 2, "Luis", null. Under key 2 a definition (n int64) with
 // no tuples.
-const canonical4Hex = "4b5650010a000000040000009c000000f158c35d01000b0032000000030000000100020000006964000000000400040000006e616d65060000006c656e3d3430090004000000626f726e0000000001000c002100000001000400000001000000040003000000416e61090008000000313938303031313501000c001a000000010004000000020000000400040000004c7569730a000000000002000b000f000000010000000200010000006e00000000"
+const canonical4Hex = "4b5650020a00000004000000d0000000f6a0c61f0000000001000b004000000003000000000000000100020000000000696400000000000004000400060000006e616d65000000006c656e3d343000000900040000000000626f726e0000000001000c0030000000010001000400000001000000000000000200040003000000416e6100000000000300090008000000313938303031313501000c00280000000100010004000000020000000000000002000400040000004c7569730000000003000a000000000002000b0018000000010000000000000002000100000000006e00000000000000"
 
 func canonical4Def() *kvpack.TupleDef {
 	return kvpack.NewTupleDef().Field("id", kvpack.Int32).FieldMeta("name", kvpack.Text, []byte("len=40")).Field("born", kvpack.Date)
@@ -630,6 +707,44 @@ func TestTupleOrder(t *testing.T) {
 		b := kvpack.New(1).Add(1, kvpack.TupDef, bdef.Encode()).Add(1, kvpack.Tup, row).Encode()
 		if _, err := kvpack.Decode(b); !errors.Is(err, kvpack.ErrFormat) {
 			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// TestMaxDepth: 64 messages one inside another are read and written, 65 are
+// neither, directly or through a tuple.
+func TestMaxDepth(t *testing.T) {
+	panics := func(f func()) (p bool) {
+		defer func() { p = recover() != nil }()
+		f()
+		return false
+	}
+	def := kvpack.NewTupleDef().Field("m", kvpack.Msg)
+	for name, wrap := range map[string]func(*kvpack.Message) *kvpack.Message{
+		"msg": func(m *kvpack.Message) *kvpack.Message { return kvpack.New(1).AddMessage(1, m) },
+		"tuple": func(m *kvpack.Message) *kvpack.Message {
+			ts := kvpack.NewTupleSet(def)
+			if err := ts.Add(m); err != nil {
+				panic(err)
+			}
+			return kvpack.New(1).AddTupleSet(1, ts)
+		},
+	} {
+		m := kvpack.New(1)
+		for i := 1; i < kvpack.MaxDepth; i++ {
+			m = wrap(m)
+		}
+		b := m.Encode()
+		if _, err := kvpack.Decode(b); err != nil {
+			t.Errorf("%s: %d levels: %v", name, kvpack.MaxDepth, err)
+		}
+		if !panics(func() { wrap(m) }) {
+			t.Errorf("%s: %d levels written", name, kvpack.MaxDepth+1)
+		}
+		// one level more by hand: an item made without Add
+		over := &kvpack.Message{Command: 1, Items: []kvpack.Item{{Key: 1, Type: kvpack.Msg, Value: b}}}
+		if _, err := kvpack.Decode(over.Encode()); !errors.Is(err, kvpack.ErrFormat) {
+			t.Errorf("%s: %d levels read: %v", name, kvpack.MaxDepth+1, err)
 		}
 	}
 }

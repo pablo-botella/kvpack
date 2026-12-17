@@ -15,12 +15,14 @@ import (
 //
 // On the wire:
 //
-//	TupDef value:  nfields uint32, then per field
-//	               type uint16 | name size uint32 | name | meta size uint32 | meta
-//	Tup value:     per field of the definition, in order
-//	               type uint16 | size uint32 | value
+//	TupDef value:  nfields uint32 | reserved uint32 (0), then per field
+//	               type uint16 | name size uint16 | meta size uint32 | name | meta
+//	Tup value:     per field of the definition, in order, an item
+//	               key uint16 | type uint16 | size uint32 | value
 //
-// The name is UTF-8. The meta is the application's: raw bytes carried as
+// Name, meta and value are each followed by zeros up to a multiple of 8.
+// The key of a field in a tuple is its position in the definition, from 1.
+// The name is UTF-8, of up to 65535 bytes. The meta is the application's: raw bytes carried as
 // they are and never looked at. A field takes any value type (Int32 to
 // Date); a tuple holds no tuples. In a tuple each value says its type
 // again: the one the definition declares for the field, or Null (size 0)
@@ -82,6 +84,12 @@ func (d *TupleDef) checkField(name string, t Type) error {
 	if name == "" {
 		return fmt.Errorf("tuple field %d has no name", len(d.Fields)+1)
 	}
+	if len(name) > math.MaxUint16 {
+		return fmt.Errorf("the name of tuple field %d has %d bytes, more than %d", len(d.Fields)+1, len(name), math.MaxUint16)
+	}
+	if len(d.Fields) >= math.MaxUint16 {
+		return fmt.Errorf("a tuple has at most %d fields", math.MaxUint16)
+	}
 	if !t.tupleField() {
 		return fmt.Errorf("tuple field %s cannot be of type %s", name, t)
 	}
@@ -93,62 +101,62 @@ func (d *TupleDef) checkField(name string, t Type) error {
 	return nil
 }
 
+const (
+	tupleDefSize   = 8 // field count and reserved, before the fields of a definition
+	tupleFieldSize = 8 // type and sizes of name and meta, before the name of a field
+)
+
 // Encode returns the definition as the bytes of a TupDef value.
 func (d *TupleDef) Encode() []byte {
-	n := 4
+	n := tupleDefSize
 	for i := range d.Fields {
-		n += 2 + 4 + len(d.Fields[i].Name) + 4 + len(d.Fields[i].Meta)
+		n += tupleFieldSize + pad(len(d.Fields[i].Name)) + pad(len(d.Fields[i].Meta))
 	}
-	b := make([]byte, 4, n)
+	b := make([]byte, n) // zeros: the padding is what is left unwritten
 	binary.LittleEndian.PutUint32(b, uint32(len(d.Fields)))
+	p := tupleDefSize
 	for i := range d.Fields {
 		f := &d.Fields[i]
-		b = binary.LittleEndian.AppendUint16(b, uint16(f.Type))
-		b = binary.LittleEndian.AppendUint32(b, uint32(len(f.Name)))
-		b = append(b, f.Name...)
-		b = binary.LittleEndian.AppendUint32(b, uint32(len(f.Meta)))
-		b = append(b, f.Meta...)
+		binary.LittleEndian.PutUint16(b[p:], uint16(f.Type))
+		binary.LittleEndian.PutUint16(b[p+2:], uint16(len(f.Name)))
+		binary.LittleEndian.PutUint32(b[p+4:], uint32(len(f.Meta)))
+		p += tupleFieldSize
+		copy(b[p:], f.Name)
+		p += pad(len(f.Name))
+		copy(b[p:], f.Meta)
+		p += pad(len(f.Meta))
 	}
 	return b
 }
 
 // DecodeTupleDef parses the bytes of a TupDef value, checking what Decode
-// checks: the field count, every size, the types, and that names are
-// neither empty nor repeated. Metas alias b.
+// checks: the field count, every size, the padding, the types, and that
+// names are neither empty nor repeated. Metas alias b.
 func DecodeTupleDef(b []byte) (*TupleDef, error) {
-	if len(b) < 4 {
+	if len(b) < tupleDefSize || binary.LittleEndian.Uint32(b[4:]) != 0 {
 		return nil, ErrFormat
 	}
 	count := binary.LittleEndian.Uint32(b)
-	p := 4
-	if uint64(count)*10 > uint64(len(b)-p) { // a field takes at least 10 bytes
+	p := tupleDefSize
+	if uint64(count)*(tupleFieldSize+Align) > uint64(len(b)-p) { // a name is never empty
 		return nil, ErrFormat
 	}
 	d := &TupleDef{Fields: make([]TupleField, 0, count)}
-	chunk := func() ([]byte, bool) {
-		if len(b)-p < 4 {
-			return nil, false
-		}
-		size := binary.LittleEndian.Uint32(b[p:])
-		p += 4
-		if uint64(size) > uint64(len(b)-p) {
-			return nil, false
-		}
-		v := b[p : p+int(size)]
-		p += int(size)
-		return v, true
-	}
 	for i := uint32(0); i < count; i++ {
-		if len(b)-p < 2 {
+		if len(b)-p < tupleFieldSize {
 			return nil, ErrFormat
 		}
 		t := Type(binary.LittleEndian.Uint16(b[p:]))
-		p += 2
-		name, ok := chunk()
+		nameSize := uint32(binary.LittleEndian.Uint16(b[p+2:]))
+		metaSize := binary.LittleEndian.Uint32(b[p+4:])
+		p += tupleFieldSize
+		name, n, ok := padded(b[p:], nameSize)
 		if !ok {
 			return nil, ErrFormat
 		}
-		meta, ok := chunk()
+		p += n
+		meta, n, ok := padded(b[p:], metaSize)
+		p += n
 		if !ok || d.checkField(string(name), t) != nil {
 			return nil, ErrFormat
 		}
@@ -170,22 +178,21 @@ func (d *TupleDef) EncodeRow(values ...any) ([]byte, error) {
 	if len(values) != len(d.Fields) {
 		return nil, fmt.Errorf("kvpack: tuple of %d values for %d fields", len(values), len(d.Fields))
 	}
-	var b []byte
+	items := make([]Item, len(values))
 	for i, v := range values {
 		f := &d.Fields[i]
+		items[i] = Item{Key: uint16(i + 1), Type: Null}
 		if v == nil {
-			b = binary.LittleEndian.AppendUint16(b, uint16(Null))
-			b = binary.LittleEndian.AppendUint32(b, 0)
 			continue
 		}
 		val, ok := fieldValue(f.Type, v)
 		if !ok {
 			return nil, fmt.Errorf("kvpack: tuple field %s (%s) cannot take a %T", f.Name, f.Type, v)
 		}
-		b = binary.LittleEndian.AppendUint16(b, uint16(f.Type))
-		b = binary.LittleEndian.AppendUint32(b, uint32(len(val)))
-		b = append(b, val...)
+		items[i].Type, items[i].Value = f.Type, val
 	}
+	b := make([]byte, itemsSize(items))
+	putItems(b, items)
 	return b, nil
 }
 
@@ -225,7 +232,8 @@ func fieldValue(t Type, v any) (val []byte, ok bool) {
 		}
 	case Msg:
 		if x, ok := v.(*Message); ok && x != nil {
-			return x.Encode(), true
+			b := x.Encode()
+			return b, !deeper(b, MaxDepth-1)
 		}
 	case Bool:
 		if x, ok := v.(bool); ok {
@@ -245,36 +253,47 @@ func fieldValue(t Type, v any) (val []byte, ok bool) {
 
 // DecodeRow parses the bytes of a Tup value against the definition and
 // returns its values, nil for a null field. Bin values alias b.
-func (d *TupleDef) DecodeRow(b []byte) ([]any, error) {
+func (d *TupleDef) DecodeRow(b []byte) ([]any, error) { return d.decodeRow(b, 1) }
+
+// decodeRow is DecodeRow for a tuple of a message that lies depth-1 messages
+// inside another.
+func (d *TupleDef) decodeRow(b []byte, depth int) ([]any, error) {
 	row := make([]any, len(d.Fields))
 	p := 0
 	for i := range d.Fields {
-		if len(b)-p < 6 {
+		if len(b)-p < ItemSize || binary.LittleEndian.Uint16(b[p:]) != uint16(i+1) {
 			return nil, ErrFormat
 		}
-		t := Type(binary.LittleEndian.Uint16(b[p:]))
-		size := binary.LittleEndian.Uint32(b[p+2:])
-		p += 6
+		t := Type(binary.LittleEndian.Uint16(b[p+2:]))
+		size := binary.LittleEndian.Uint32(b[p+4:])
+		p += ItemSize
 		if t == Null {
 			if size != 0 {
 				return nil, ErrFormat
 			}
 			continue
 		}
-		if t != d.Fields[i].Type || uint64(size) > uint64(len(b)-p) {
+		value, n, ok := padded(b[p:], size)
+		if !ok || t != d.Fields[i].Type {
 			return nil, ErrFormat
 		}
-		it := Item{Type: d.Fields[i].Type, Value: b[p : p+int(size) : p+int(size)]}
-		p += int(size)
+		it := Item{Type: t, Value: value}
+		p += n
 		if n := it.Type.fixedSize(); n >= 0 && int(size) != n {
 			return nil, ErrFormat
 		}
 		if !it.Type.validValue(it.Value) {
 			return nil, ErrFormat
 		}
-		if row[i] = it.Any(); row[i] == nil { // a nested message that does not decode
-			return nil, ErrFormat
+		if it.Type == Msg {
+			m, err := decode(it.Value, depth+1)
+			if err != nil {
+				return nil, ErrFormat
+			}
+			row[i] = m
+			continue
 		}
+		row[i] = it.Any()
 	}
 	if p != len(b) {
 		return nil, ErrFormat

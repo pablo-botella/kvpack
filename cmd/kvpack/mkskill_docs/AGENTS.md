@@ -5,16 +5,21 @@
 `kvpack` is a tiny binary format that packs the data of a call (request or
 reply) between **Go**, **C** and **Harbour** programs: a `uint32` command
 plus a flat list of typed key/value items (`uint16` key, `uint16` type,
-`uint32` size, value), with a crc32 over the payload. 20-byte header, 8
-bytes per item, little-endian. No transport, nothing beyond the standard
+`uint32` size, value), with a crc32 over the payload. 24-byte header, 8
+bytes per item, everything aligned to 8 bytes, little-endian. No transport, nothing beyond the standard
 library of each language; code
-generation from a `.kvp` declaration is optional.
+generation from a `.kvp` declaration is optional. In generated code the
+command of a call is two numbers of 16 bits: the id of its service (high;
+0 when the declaration names none) and the number of the command (low).
 
 Module: `github.com/pablo-botella/kvpack`. The package imports only the
 standard library; the `kvpack` command, in the same module, also uses
 `mkskill` for its embedded docs. The C writer/reader (ANSI C; `kvpack.c`
 allocates nothing) and the Harbour wrapper live in `capi/`; all three
-implementations are tested against the same canonical messages.
+implementations are tested against the same canonical messages. Xbase++
+writes and reads through classes of ot4xb (`TKvpWriter`, `TKvpReader`), and
+`kvpack gen -xpp` generates classes over its `TKvpRequest` and
+`TKvpResponse`.
 
 ```sh
 go get github.com/pablo-botella/kvpack
@@ -94,7 +99,7 @@ by reference.
 ```go
 m, err := kvpack.Decode(b)            // b is exactly one message; values alias b
 m, err := kvpack.Read(r, max)         // one message from a stream, at most max bytes (<=0: no limit)
-h, err := kvpack.DecodeHeader(b[:20]) // Command, Count, Size, CRC32 — how much follows
+h, err := kvpack.DecodeHeader(b[:kvpack.HeaderSize]) // Command, Count, Size, CRC32 — how much follows
 
 v, ok := m.Int32(key)    // first item with key, as int32; ok=false if absent OR another type
 v, ok := m.Int64(key)
@@ -132,11 +137,21 @@ if text, bad := reply.ErrorText(); bad { ... }            // the server's error,
 kvp_begin(&w, buf, cap, cmd); kvp_add_text(&w, k, "x"); kvp_add_ts(&w, k2, t); kvp_end(&w, &len);
 kvp_parse(bytes, n, &m); kvp_get_int32(&m, k, &v); kvp_get_text(&m, k, dst, cap); kvp_get_msg(&m, k, &sub);
 kvp_find(&m, k, &it); kvp_find_next(&m, &it);   /* lists */
+kvp_service(bytes); kvp_set_service(bytes, id);  /* the id of the service, in the header of a whole message */
+KVP_COMMAND(service, number); KVP_SERVICE(command); KVP_NUMBER(command);
 ```
 
 ```xbase
 hMsg := KvpNew( nCmd ); KvpAddText( hMsg, nKey, cText ); cBytes := KvpEncode( hMsg )
 hIn := KvpParse( cBytes, @nErr ); KvpGet( hIn, nKey ); KvpGetAll( hIn, nKey ); KvpErrorText( hIn )
+KvpService( cBytes ); cBytes := KvpSetService( cBytes, nId )   // kvpclass.prg
+```
+
+The same classes in Harbour (`capi/kvpclass.prg`) and in Xbase++ (ot4xb 1.8.2.0 or higher, nothing of `capi/`):
+
+```xbase
+ow := TKvpWriter():new( nCmd ); ow:put_text( nKey, cUtf8 ); cBytes := ow:get_message(); nErr := ow:nError; ow:destroy()
+rd := TKvpReader():new( cBytes ); c := rd:get_text( nKey ); nErr := rd:nError; cErr := rd:c_reply_error; rd:destroy()
 ```
 
 Details and the full lists in `capi/README.md`.
@@ -144,7 +159,7 @@ Details and the full lists in `capi/README.md`.
 ## Declarations and the kvpack command
 
 A `.kvp` file names commands, replies, records and their keys; `kvpack gen`
-turns it into Go, C and Harbour code. Prefer it over hand-written key
+turns it into Go, C, Harbour and Xbase++ code. Prefer it over hand-written key
 constants when a project has more than a couple of commands.
 
 ```
@@ -159,24 +174,33 @@ record event = 100             # a nested message; its number is the record kind
 
 ```sh
 kvpack check api.kvp
-kvpack gen -go api_kvp.go -pkg api -c api_kvp.h -hb api_kvp.prg [-prefix api] api.kvp
+kvpack gen -go api_kvp.go -pkg api -c api_kvp.h -hb hb -xpp xpp [-genansimethods] [-prefix api] api.kvp
 ```
 
-Outside the blocks: `service name` names the service the file declares (one
-or more commands; the name is not on the wire, it replaces the file name as
-the default of `-pkg` and `-prefix`), and `include "other.kvp"` reads
+`-hb` (Harbour) and `-xpp` (Xbase++) take a folder that exists and write a `.prg`
+per command and `<prefix>_records.prg`.
+
+Outside the blocks: `service name [id N]` names the service the file
+declares (one or more commands; the name is not on the wire, it replaces the
+file name as the default of `-pkg` and `-prefix`). Its id (16 bits, decimal
+or `0x` hexadecimal, 0 when not written) IS on the wire: the command of a
+call is `id<<16 | number`, so a command number is 0..65535 (a record number
+any `uint32`) and the calls of several services can share a connection. The
+generated constant is `ServiceID` (Go) or `<PREFIX>_SERVICE_ID` (C),
+and in Harbour and Xbase++ `n_service` of the class of each command, there
+only when the id is not 0. `include "other.kvp"` reads
 another file, path relative to the including one, into the same
 declaration: one namespace, names and numbers unique across the files,
 types resolved after everything is read. A file with `service` cannot be
 included.
 
-`names [lang [side]]` sections (lang `go`/`c`/`harbour`/`*`, side
+`names [lang [side]]` sections (lang `go`/`c`/`harbour`/`xbase`/`*`, side
 `server`/`client`/`*`; omitted = any; most specific wins) name what is
 generated: `command X = name`, `reply X = name`, `record X = name` (the type
 of a block; `*` for all, with `*` in the name for each one's own),
-`package = name` (Go), `prefix = name` (C, Harbour), and `service = name`
+`package = name` (Go), `prefix = name` (C, Harbour, Xbase++), and `service = name`
 in a section with a side: the multiplexer (`server`) or the client
-(`client`); default `Server`/`Client` in Go, the prefix in C and Harbour.
+(`client`); default `Server`/`Client` in Go, the prefix in C.
 Lowercase with `_`,
 converted per language; a type name is whole (no prefix added) and its
 functions follow it. Types are named only in sections with no side.
@@ -200,22 +224,46 @@ functions follow it. Types are named only in sections with no side.
   `_add_<f>(&a, &s, v)` and the walk `_<f>(&b, &s, &it, &v)` of a decoded
   struct (zero `it` first). A decoded struct encodes again, with the
   buffer it was decoded from, to the same bytes.
-- **Harbour:** a class per block inheriting `KvpStruct` (link
-  `capi/kvpclass.prg` with `kvpack.c` and `hbkvpack.c`): `o :=
-  ApiLogin():New()`, a variable per field (`o:user := "bob"`),
-  `o:Encode()` --> bytes, `o:Decode( cBytes, @nErr )` --> `.T.`/`.F.`, and
-  `o:Pack()` / `o:Unpack( hMsg, @nErr )` over handles. Variables start at
-  the empty value of their type: records, `msg` and tuplesets are created
-  empty by `New()` (only an optional record or `msg` starts `NIL`). A
-  record field holds an object of the record's class; a list of records is
-  an array of them. Field names `new`, `init`, `encode`, `decode`, `error`,
-  `classname` and the like are refused.
-- **Server side** (all three): a
+- **Harbour and Xbase++:** the same classes, used in the same way, over
+  `TKvpRequest` and `TKvpResponse`: in Harbour those of `capi/kvpclass.prg` (link it
+  with `kvpack.c` and `hbkvpack.c`), in Xbase++ those of ot4xb (1.8.2.0 or higher;
+  nothing of `capi/`). Only `int64` and `ts` differ: numbers in Harbour, objects in
+  Xbase++. Per command `api_login`, with
+  `n_command`, `c_command` and the objects `req` (`api_login_request`) and
+  `res` (`api_login_response`, or a plain `TKvpResponse`, with no fields, when
+  the command declares no reply);
+  per record `api_event`, with `n_record`. A field is an access and assign
+  method of its name; with `-genansimethods` a text has another,
+  `<name>_a`, in ANSI (in Harbour, the code page of the program).
+  `o:req` and `o:res` have `get_message()` --> the bytes, or `NIL` with
+  `nError` set, and `set_message( cBytes )` --> `nError` (0 none, -10 a
+  required field is missing, -11 an error reply). To reply with an error
+  assign its text, in UTF-8, to `o:res:cError`: it is sent instead of the
+  fields (`cError_a` is the same text in ANSI); after reading, `cError` holds the text of an error reply, `NIL` if
+  it was none. Under them, in records too, `__kvp_serialize( ow )` and
+  `__kvp_unserialize( rd )` write and read the fields over a `TKvpWriter` and
+  a `TKvpReader`. An optional field not set is `NIL` and any other value is sent, a
+  zero or `""` too. Not supported yet: a `tupleset`, and lists of anything but `text`,
+  `int32` and records; a command or record that has one is not written and
+  `kvpack gen` fails naming it after writing the rest. No server side, client
+  or handler skeleton is generated. Refused as field names: in Xbase++ its
+  words (`if`, `next`, `step`, `is`, `request`, ...) and in Harbour `if`, `iif`, `local` and
+  `nil`; `classname`,
+  `classobject`, `isderivedfrom`, `new`, `init`, `initclass`, the members of the two
+  parents (`n_command`, `n_service`, `nerror`, `cerror`, `cerror_a`, `get_message`,
+  `set_message`), `n_record`, and with
+  `-genansimethods` the `_a` name of a text.
+- **Server side** (Go and C): a
   multiplexer with no transport. It creates the message of the command,
   unpacks the request into it and calls the application's handler,
   `On<Command>`; replying is the handler's job, with the message and the
   context (the caller's, passed through untouched). Nobody is called for
-  an unknown command or a missing required field.
+  an unknown command or a missing required field. The multiplexer takes the
+  command by its number alone: whoever serves several services finds the
+  service by the id in the high 16 bits, takes the id out before
+  dispatching and puts it back in the reply (the kvrpc servers
+  do; by hand: `m.Command >> 16` in Go, `kvp_service` /
+  `kvp_set_service` in C).
   - Go: `type Handler interface { OnLogin(ctx context.Context, msg
     *LoginMsg) ... }`; `LoginMsg{Request Login; Reply LoginReply}` with
     `Pack()` and `PackError(text)`; `NewServer(h).Dispatch(ctx, m) error`.
@@ -225,58 +273,52 @@ functions follow it. Types are named only in sections with no side.
     lies in; the reply is encoded with its own `_encode` and the handler's
     arena); `api_dispatch(&h, app, &b, ctx)` --> `KVP_OK`, the error of
     `kvp_parse`, `KVP_E_NOT_FOUND` or `KVP_E_MISSING`.
-  - Harbour: `oSrv := ApiServer():New( oHandler )`, `oSrv:Dispatch( hMsg,
-    oCtx, @nErr )` --> `.T.`/`.F.` (`KVP_E_NOT_FOUND`, `KVP_E_MISSING`);
-    handler methods `OnLogin( oMsg, oCtx )`; `oMsg` is an `ApiLoginMsg`
-    (base `KvpMsg`): `request`, `reply` (`NIL` when the command has no
-    reply), `Pack()`, `Encode()`, `PackError( cText )`.
-  Each generator also writes a handler skeleton to copy, regenerated each
-  run and not compiled: `<pkg>_handler-go.txt`, `<prefix>_handler-c.txt`,
-  `<prefix>_handler-prg.txt`.
-- **Client side** (all three), no transport in it either: a call per
+  Both also write a handler skeleton to copy, regenerated each run and not
+  compiled: `<pkg>_handler-go.txt`, `<prefix>_handler-c.txt`.
+- **Client side** (Go and C), no transport in it either: a call per
   command over whatever carries it.
   - Go: `type Caller interface { Call(ctx, req *kvpack.Message)
     (*kvpack.Message, error) }`; `NewClient(c).Login(ctx, &req)
     (*LoginReply, error)`; a command with no reply returns `error`. An
-    error reply is the error, with the server's text.
+    error reply is the error, with the server's text. The client has a
+    `Service uint16` field, `ServiceID` by default: set it for a server
+    that has the service under another id.
   - C: `api_client { int (*call)(void *transport, kvp_buffer *io); void
-    *transport; }`: `call` sends the request `io` holds and leaves the
+    *transport; uint16_t service; }`, filled by `api_client_init(&c, call,
+    transport)` (`service` = `API_SERVICE_ID`; set it after for another
+    id): `call` sends the request `io` holds and leaves the
     reply in `io`, returning 0. `api_call_login(&c, &req, &a, &io,
     &reply)` (`io`: a growing `kvp_buffer` other than the arena `a`; the
     reply refers to it; no `reply` argument for a command with none) -->
     `KVP_OK`, `KVP_E_CALL` (the transport failed), `KVP_E_REPLY` (read
     the text with `kvp_error_text` over `io`), `KVP_E_MISSING`.
-  - Harbour: `oCli := ApiClient():New( oTransport )`, `oTransport` any
-    object with `Call( cRequest, @nErr )` --> reply bytes or `NIL`;
-    `oCli:Login( oReq, @nErr )` --> the reply object or `NIL` (`.T.`/`.F.`
-    for a command with no reply); `KVP_E_REPLY` with the text in
-    `oCli:cError`, `KVP_E_CALL` when the transport gave no error of its
-    own.
-  Client and server can be joined in memory (a call straight into the
-  multiplexer), which is how the tests run them.
+  Every generated call writes the id of the client's service into the high
+  16 bits of the command. Client and server can be joined in memory (a call
+  straight into the multiplexer, the id taken out on the way), which is how
+  the tests run them.
 
-| `.kvp` | Go | C | Harbour |
-|---|---|---|---|
-| `int32` / `int64` | `int32` / `int64` | `kvp_int32_st` / `kvp_int64_st` | numeric |
-| `ts` | `time.Time` | `kvp_ts_st` (Unix seconds) | numeric (Unix seconds) |
-| `text` | `string` | `kvp_text_st` | string |
-| `bin` | `[]byte` | `kvp_bin_st` | string |
-| `bool` | `bool` | `kvp_bool_st` | logical |
-| `float64` | `float64` | `kvp_float64_st` | numeric |
-| `ds` | `time.Time` (zero = null date) | `kvp_ds_st` `yyyymmdd` (0 = null date) | date (empty = null) |
-| `msg` | `*kvpack.Message` | `kvp_msg_st` (encoded bytes; `kvp_st_msg` parses) | handle |
-| record | `*Rec` (`[]Rec` in a list) | `<prefix>_<rec>_st`: `{ null, has, value }` | object of class `<Prefix><Rec>` |
-| list | slice | `kvp_list_st` (`count`; `_add_<f>`, walk `_<f>`) | array |
-| `tupleset` | `*kvpack.TupleSet` | `kvp_tupleset_st` (`nfields`, `ntuples`); built with `kvp_tupleset_field` / `_begin` / `_int32`… / `_null` / `_end(&a, &s.f)`, read with `kvp_tupleset_open(&b, &s.kvp, KEY, &m, &def)` then `kvp_tuple_next` / `kvp_tuple_field` | `KvpTupleSet` object: `aFields` `{ { cName, nType, cMeta }, ... }`, `aRows` (array of arrays, `NIL` = null), `AddField`, `AddRow`, `FieldPos` |
+| `.kvp` | Go | C | Harbour | Xbase++ |
+|---|---|---|---|---|
+| `int32` / `int64` | `int32` / `int64` | `kvp_int32_st` / `kvp_int64_st` | numeric | numeric / `LARGE_INTEGER` |
+| `ts` | `time.Time` | `kvp_ts_st` (Unix seconds) | numeric (Unix seconds) | `FILETIME64` in UTC, assigned with its `SetValue()`: a timestamp, a date, 0 for now |
+| `text` | `string` | `kvp_text_st` | string | character |
+| `bin` | `[]byte` | `kvp_bin_st` | string | character |
+| `bool` | `bool` | `kvp_bool_st` | logical | logical |
+| `float64` | `float64` | `kvp_float64_st` | numeric | numeric |
+| `ds` | `time.Time` (zero = null date) | `kvp_ds_st` `yyyymmdd` (0 = null date) | date (empty = null) | date (empty = null) |
+| `msg` | `*kvpack.Message` | `kvp_msg_st` (encoded bytes; `kvp_st_msg` parses) | character: the bytes of a whole message | character: the bytes of a whole message |
+| record | `*Rec` (`[]Rec` in a list) | `<prefix>_<rec>_st`: `{ null, has, value }` | object of class `<prefix>_<rec>` | object of class `<prefix>_<rec>` |
+| list | slice | `kvp_list_st` (`count`; `_add_<f>`, walk `_<f>`) | array; `text`, `int32` and records only, for now | array; `text`, `int32` and records only, for now |
+| `tupleset` | `*kvpack.TupleSet` | `kvp_tupleset_st` (`nfields`, `ntuples`); built with `kvp_tupleset_field` / `_begin` / `_int32`… / `_null` / `_end(&a, &s.f)`, read with `kvp_tupleset_open(&b, &s.kvp, KEY, &m, &def)` then `kvp_tuple_next` / `kvp_tuple_field` | not supported yet | not supported yet |
 
 Modifiers: `optional`, `list` (the key repeats), `nullable` (the key may
 hold a null instead of a value: Go `<Field>Null bool`, C the record's
-`null`, Harbour `NIL`). They decide when a field is written:
+`null`, Harbour and Xbase++ `NIL`). They decide when a field is written:
 
 | declared | written | when it does not arrive |
 |---|---|---|
 | (nothing) | always | decode fails |
-| `optional` | when not empty (zero, no bytes) | reads empty |
+| `optional` | when not empty (zero, no bytes); in Harbour and Xbase++ when not `NIL` | reads empty; `NIL` in Harbour and Xbase++ |
 | `nullable` | always, as value or as null | decode fails |
 | `optional nullable` | when not null (a zero IS written) | reads null |
 
@@ -287,17 +329,33 @@ only.
 Empty values: zero, no bytes, false, null date, a message of command 0 and
 no items, a record of empty fields, a tuple definition of no fields. A field
 nobody set holds its empty value, so a struct that was only created (Go zero
-value, with `nil` pointers; C `memset` to zero; Harbour `New()`) writes the
-same bytes in the three languages: every non-optional field as its empty
+value, with `nil` pointers; C `memset` to zero; Harbour and Xbase++
+`new()`) writes the same bytes in every language: every non-optional field as its empty
 value. An optional tupleset of no fields is not written and an absent one
 reads as no fields. A record that always holds itself (through fields that
 are neither optional nor lists) is refused.
 
 Rules: a decode fails only when a required field is missing or of another
-type — a null counts as another type unless the field is `nullable` (Go: an error naming it; C and Harbour: `KVP_E_MISSING`); a reply with
-key 0 is an error reply (Go: the error is the server's text; C and Harbour:
-`KVP_E_REPLY`). Unknown keys are ignored. Never edit the generated files:
+type — a null counts as another type unless the field is `nullable` (Go: an error naming it; C: `KVP_E_MISSING`; Harbour and Xbase++: -10); a reply with
+key 0 is an error reply (Go: the error is the server's text; C:
+`KVP_E_REPLY`; Harbour and Xbase++: -11). Unknown keys are ignored. Never edit the generated files:
 change the `.kvp` and regenerate.
+
+## The compiler as a package
+
+`github.com/pablo-botella/kvpack/compiler` is the `kvpack` command as a Go
+package, for a tool that reads `.kvp` files itself. The command is a thin
+layer over it.
+
+```go
+f, err := compiler.Load("api.kvp")            // read and check, includes too
+fmt.Println(f.Summary())
+err = f.Generate(compiler.Output{             // what is left empty is not written
+	Go: "api_kvp.go", Package: "api",
+	C:  "client/api_kvp.h",
+})
+err = f.Validate(os.Stdout, message, false)   // true: as the reply of its command
+```
 
 ## Rules & gotchas
 
@@ -305,6 +363,14 @@ change the `.kvp` and regenerate.
   meaning; declare them once in a `.kvp` and generate the code (see above),
   or as constants on every side (`const` in Go, `#define` in C and in a
   `.ch` for Harbour) kept in step. Only key `0` is reserved (error text).
+- **A command number is 16 bits; the other 16 are the service.** In a
+  `.kvp`, `command name = N` takes 0..65535 (a record any `uint32`), and
+  `service name id N` gives the id, 0 when not written. The command of a
+  call on the wire is `id<<16 | N`. The generated client writes it; the
+  generated multiplexer expects the number alone. So whoever serves several
+  services takes the id out before dispatching and puts it back in the
+  reply (the kvrpc servers do), and nothing compares a command as it
+  arrived with `CmdLogin` / `API_CMD_LOGIN` while the id is still in it.
 - **A typed getter never reinterprets.** `m.Text(k)` on an `Int32` item is
   `("", false)`, not a string of bytes. Use `Find`/`Items` to inspect the
   actual type.
@@ -313,7 +379,8 @@ change the `.kvp` and regenerate.
   `kvp_find_next` / `KvpGetAll`.
 - **Decode validates everything, including nested messages.** A message
   that decodes is consistent: exact length, crc32, item count, every size,
-  known types, fixed sizes, nested `Msg` values. Do not re-check; do check
+  known types, fixed sizes, nested `Msg` values, at most 64 messages one
+  inside another (`MaxDepth`, `KVP_MAX_DEPTH`). Do not re-check; do check
   the *application* side (required keys, ranges).
 - **`Decode` aliases, `Read` owns.** Values from `Decode(b)` point into `b`;
   copy a `Bin` or a nested message that must outlive the buffer. `Read`
@@ -341,5 +408,7 @@ change the `.kvp` and regenerate.
 - **Three implementations, one set of bytes.** The canonical message in the
   Go, C and Harbour tests is the contract; a change in one implementation
   that alters those bytes breaks the other two tests on purpose.
-- **Format is version 1 and stable.** New types would be appended (10, 11...);
+- **Format is version 2.** Everything is aligned to 8 bytes, padded with
+  zeros; a reader refuses version 1 (`ErrVersion`), so both ends of a call
+  are updated together. New types would be appended (10, 11...);
   a reader rejects an unknown type with `ErrFormat` rather than skipping it.

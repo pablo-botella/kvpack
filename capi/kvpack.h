@@ -11,20 +11,30 @@
  *
  * Wire format (little-endian):
  *
- *   HEADER (20 bytes):
+ *   HEADER (24 bytes):
  *     0   magic     "KVP" (3)
- *     3   version   uint8   (1)
- *     4   command   uint32  application command number
+ *     3   version   uint8   (2)
+ *     4   command   uint16  the number of the command inside its service
+ *     6   service   uint16  the id of the service, 0 for the one with no id
  *     8   nitems    uint32  number of items in DATA
- *     12  size      uint32  byte length of DATA
+ *     12  size      uint32  byte length of DATA, a multiple of 8
  *     16  crc32     uint32  crc32 (IEEE) of DATA
+ *     20  reserved  uint32  0
  *   DATA (size bytes): nitems items, back to back:
  *     key       uint16  application key; 0 is reserved for an error text
  *     type      uint16  KVP_INT32 1, KVP_INT64 2, KVP_TS 3, KVP_TEXT 4, KVP_BIN 5, KVP_MSG 6,
  *                       KVP_BOOL 7, KVP_FLOAT64 8, KVP_DS 9, KVP_NULL 10,
  *                       KVP_TUPLEDEF 11, KVP_TUPLE 12
- *     size      uint32  byte length of value
+ *     size      uint32  byte length of value, padding not counted
  *     value     size bytes
+ *     padding   zeros up to a multiple of 8
+ *
+ * Everything starts at a multiple of 8 bytes from the start of the message:
+ * the header, every item and every value, those of nested messages too.
+ * Command and service together are the 32-bit command of the functions
+ * below, the service in the high 16 bits. A reader refuses a message whose
+ * padding or reserved bytes are not zeros, and one with more than 64
+ * messages one inside another, itself counted (KVP_MAX_DEPTH).
  *
  * Value encodings: int32 is 4 bytes, int64 and ts 8 bytes (ts is Unix
  * seconds, UTC, signed), text is UTF-8 without a terminator, bin is raw,
@@ -43,12 +53,14 @@
  * Under one key go a tupledef, the definition, and right after it zero or
  * more tuples, each holding only values in the order of the definition:
  *
- *   tupledef value:  nfields uint32, then per field
- *                    type uint16 | name size uint32 | name | meta size uint32 | meta
- *   tuple value:     per field of the definition, in order
- *                    type uint16 | size uint32 | value
+ *   tupledef value:  nfields uint32 | reserved uint32 (0), then per field
+ *                    type uint16 | name size uint16 | meta size uint32 | name | meta
+ *   tuple value:     per field of the definition, in order, an item
+ *                    key uint16 | type uint16 | size uint32 | value
  *
- * The name is UTF-8; the meta is the application's, raw bytes never looked
+ * Name, meta and value are each followed by zeros up to a multiple of 8.
+ * The key of a field in a tuple is its position in the definition, from 1.
+ * The name is UTF-8, of up to 65535 bytes; the meta is the application's, raw bytes never looked
  * at. A field takes any value type (int32 to ds); a tuple holds no tuples.
  * In a tuple each value says its type again: the one the definition
  * declares for the field, or KVP_NULL (size 0) when the field is null.
@@ -101,9 +113,15 @@ typedef unsigned __int64 uint64_t;
 extern "C" {
 #endif
 
-#define KVP_VERSION      1
-#define KVP_HEADER_SIZE  20
+#define KVP_VERSION      2
+#define KVP_HEADER_SIZE  24
 #define KVP_ITEM_SIZE    8
+#define KVP_ALIGN        8     /* every header and every value starts at a multiple of it */
+#define KVP_MAX_DEPTH    64    /* messages one inside another, the outer one counted */
+/* KVP_PADDING is how many zeros follow a value of n bytes, KVP_PAD what the
+ * value takes with them. */
+#define KVP_PADDING(n)   ((size_t)((0u - (uint32_t)(n)) & (KVP_ALIGN - 1)))
+#define KVP_PAD(n)       ((size_t)(n) + KVP_PADDING(n))
 #define KVP_KEY_ERROR    0     /* reserved key of an error reply (a text) */
 
 /* Item value types. */
@@ -120,7 +138,9 @@ extern "C" {
 #define KVP_TUPLEDEF 11        /* the definition of the tuples that follow it under its key */
 #define KVP_TUPLE  12          /* a tuple: the values of the fields of its definition */
 
-#define KVP_TUPLE_FIELD_SIZE 6       /* type and size before each value of a tuple */
+#define KVP_TUPLEDEF_SIZE       8    /* field count and reserved, before the fields of a definition */
+#define KVP_TUPLEDEF_FIELD_SIZE 8    /* type and sizes of name and meta, before the name of a field */
+#define KVP_TUPLE_FIELD_SIZE    KVP_ITEM_SIZE   /* each value of a tuple is an item */
 
 /* As the size of a field's meta: the meta is a NUL-terminated string, to be
  * measured (the terminator does not travel). It is (uint32_t)-1, which no
@@ -172,6 +192,7 @@ typedef struct {
     size_t   len;               /* bytes used so far, header included */
     uint32_t nitems;
     int      error;             /* first error, or KVP_OK */
+    int      depth;             /* 1 for a message by itself, 2 for one inside it... */
     /* tuples: the definition last written (a tuple may follow it) or, in
      * the writer of a tuple, the one its fields are checked against */
     const uint8_t *def;
@@ -180,8 +201,8 @@ typedef struct {
     uint16_t def_key;
 } kvp_writer;
 
-/* kvp_room is the buffer size a message with nitems items and
- * value_bytes bytes of values needs. */
+/* kvp_room is a buffer size enough for a message with nitems items and
+ * value_bytes bytes of values: it counts the most padding they can take. */
 size_t kvp_room(uint32_t nitems, size_t value_bytes);
 
 int kvp_begin(kvp_writer *w, void *buf, size_t cap, uint32_t command);
@@ -192,7 +213,8 @@ int kvp_add_ts(kvp_writer *w, uint16_t key, int64_t unix_seconds);
 int kvp_add_text(kvp_writer *w, uint16_t key, const char *utf8);   /* strlen, no terminator */
 int kvp_add_bin(kvp_writer *w, uint16_t key, const void *bytes, uint32_t size);
 /* kvp_add_msg nests a message built by another writer (its buffer and
- * the length kvp_end gave). */
+ * the length kvp_end gave). KVP_E_FORMAT, here and in kvp_begin_msg, when
+ * the message would pass KVP_MAX_DEPTH. */
 int kvp_add_msg(kvp_writer *w, uint16_t key, const void *msg, size_t len);
 int kvp_add_bool(kvp_writer *w, uint16_t key, int v);              /* nonzero is true */
 int kvp_add_float64(kvp_writer *w, uint16_t key, double v);
@@ -251,7 +273,7 @@ typedef struct {
     size_t         len;         /* KVP_HEADER_SIZE + size */
     uint32_t       command;
     uint32_t       nitems;
-    uint32_t       size;        /* bytes of data */
+    uint32_t       size;        /* bytes of data, a multiple of 8 */
     uint32_t       crc32;
 } kvp_message;
 
@@ -281,10 +303,22 @@ typedef struct {
     kvp_bytes meta;             /* the application's; may be empty */
 } kvp_field;
 
-/* kvp_header reads only the header: magic and version are checked and
- * m->size says how many bytes follow, so a stream reader knows how much to
+/* kvp_header reads only the header: magic, version, the reserved bytes and
+ * that the size is a multiple of 8 are checked and m->size says how many bytes follow, so a stream reader knows how much to
  * read before calling kvp_parse. Needs KVP_HEADER_SIZE bytes. */
 int kvp_header(const void *buf, size_t len, kvp_message *m);
+/* The command of a call is two numbers of 16 bits: the id of its service in
+ * the high ones, 0 for the service with no id, and the number of the command
+ * in the low ones. A service knows its commands by their number alone; who
+ * serves several services tells them apart by the id and takes it out
+ * before handing the message over. kvp_service reads the id from the header
+ * of a message and kvp_set_service writes it there (the crc32 covers the
+ * data, not the header). Both need KVP_HEADER_SIZE bytes. */
+#define KVP_SERVICE(command)          ((uint16_t)((uint32_t)(command) >> 16))
+#define KVP_NUMBER(command)           ((uint16_t)((uint32_t)(command) & 0xFFFFu))
+#define KVP_COMMAND(service, number)  (((uint32_t)(uint16_t)(service) << 16) | (uint32_t)(uint16_t)(number))
+uint16_t kvp_service(const void *message);
+void kvp_set_service(void *message, uint16_t service);
 /* kvp_parse validates a whole message: header, every item (count, sizes,
  * types) and the crc32. len must be exactly the message length. */
 int kvp_parse(const void *buf, size_t len, kvp_message *m);

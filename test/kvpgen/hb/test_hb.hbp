@@ -1,0 +1,15 @@
+# test_hb.hbp - builds the test of the Harbour classes. build.bat
+# copies it to test.out with the rest and runs it there.
+-o${hb_name}
+-w3 -es2
+-gtcgi
+-i../../../../capi
+
+test_hb.prg
+api_login.prg
+api_heartbeat.prg
+api_records.prg
+api_every.prg
+../../../../capi/kvpack.c
+../../../../capi/hbkvpack.c
+../../../../capi/kvpclass.prg

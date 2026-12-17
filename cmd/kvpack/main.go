@@ -1,18 +1,19 @@
 // Command kvpack checks a .kvp declaration, generates the code that packs
 // and unpacks its commands, replies and records — Go, C (over capi/kvpack.h)
-// and Harbour (over the hbkvpack wrapper) — and validates message files
-// against it.
+// Harbour (over capi/kvpclass.prg) and Xbase++ (over ot4xb) — and validates
+// message files against it.
 //
 //	kvpack check api.kvp
-//	kvpack gen [-go api_kvp.go] [-pkg api] [-c api_kvp.h] [-hb api_kvp.prg] [-prefix api] api.kvp
+//	kvpack gen [-go api_kvp.go] [-pkg api] [-c api_kvp.h] [-hb folder] [-xpp folder] [-genansimethods] [-prefix api] api.kvp
 //	kvpack validate [-reply] api.kvp message.bin
 //	kvpack version
 //
-// -c writes the header and, next to it, the .c of the same name; -hb writes
-// the .prg and the .ch of the same name. Each also writes the skeleton of
-// the handler of the server side, to copy and fill: <package>_handler-go.txt,
-// <prefix>_handler-c.txt and <prefix>_handler-prg.txt. -prefix starts the C and Harbour
-// names and -pkg is the Go package; both default to what the .kvp proposes
+// -c writes the header and, next to it, the .c of the same name. -go and -c
+// also write the skeleton of the handler of the server side, to copy and fill:
+// <package>_handler-go.txt and <prefix>_handler-c.txt. -hb and -xpp write the
+// messages as classes, a .prg per command and one with the records, and
+// -genansimethods adds to them each text in ANSI. -prefix starts the C, Harbour
+// and Xbase++ names and -pkg is the Go package; both default to what the .kvp proposes
 // in a names section, then to the service it declares, then to its file
 // name.
 // validate applies the rules of the generated code to one message and
@@ -20,17 +21,14 @@
 package main
 
 import (
-	"bytes"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
-	"path/filepath"
-	"regexp"
 	"runtime/debug"
 	"strings"
 
-	"github.com/pablo-botella/kvpack/internal/gen"
-	"github.com/pablo-botella/kvpack/internal/schema"
+	"github.com/pablo-botella/kvpack/compiler"
 )
 
 const usage = `kvpack checks a .kvp declaration, generates code from it and validates
@@ -47,12 +45,21 @@ gen flags:
   -pkg name     Go package name (default: what the .kvp names, its service, or its base name)
   -c file.h     write a C header and, next to it, the .c of the same name and
                 <prefix>_handler-c.txt
-  -hb file.prg  write Harbour classes and, next to them, the .ch of the same name
-                and <prefix>_handler-prg.txt
+  -hb folder    write the messages as Harbour classes over capi/kvpclass.prg: a
+                .prg per command, <prefix>_<command>.prg, and <prefix>_records.prg
+  -xpp folder   the same as Xbase++ classes over ot4xb. They have the same names
+                and are used in the same way
+  -genansimethods
+                with -hb and -xpp: each text has another member, its name and _a,
+                with the same text in ANSI (in Harbour, in the code page of the
+                program)
+  -prefix p     prefix of C, Harbour and Xbase++ names (default: what the .kvp names, its service, or its base name)
+
+Tuplesets, and lists of anything but text, int32 and records, are not supported
+yet by -hb and -xpp: what has one is not written and the command fails naming it.
 
 The _handler-*.txt files are the skeleton of the handler of the server side:
 code to copy and fill, written again on every run.
-  -prefix p     prefix of C and Harbour names (default: what the .kvp names, its service, or its base name)
 
 validate reads the message as the command (or record) its number names, or
 as that command's reply with -reply, and fails when a generated decoder
@@ -89,11 +96,11 @@ func run(args []string) error {
 		if len(args) != 2 {
 			return fmt.Errorf("check takes one .kvp file")
 		}
-		f, err := load(args[1])
+		f, err := compiler.Load(args[1])
 		if err != nil {
 			return err
 		}
-		fmt.Printf("%s: %d commands, %d replies, %d records\n", args[1], len(f.Commands()), len(f.Replies()), len(f.Records()))
+		fmt.Println(f.Summary())
 		return nil
 	case "gen":
 		return generate(args[1:])
@@ -132,6 +139,8 @@ func generate(args []string) error {
 	pkg := fs.String("pkg", "", "")
 	cOut := fs.String("c", "", "")
 	hbOut := fs.String("hb", "", "")
+	xppOut := fs.String("xpp", "", "")
+	ansi := fs.Bool("genansimethods", false, "")
 	prefix := fs.String("prefix", "", "")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -139,123 +148,13 @@ func generate(args []string) error {
 	if fs.NArg() != 1 {
 		return fmt.Errorf("gen takes one .kvp file (flags go before it)")
 	}
-	if *goOut == "" && *cOut == "" && *hbOut == "" {
-		return fmt.Errorf("gen: nothing to write (-go, -c or -hb)")
-	}
-	src := fs.Arg(0)
-	f, err := load(src)
+	f, err := compiler.Load(fs.Arg(0))
 	if err != nil {
 		return err
 	}
-	base := defaultName(src)
-	if f.Service != "" { // the names start from the service, when there is one
-		base = f.Service
+	err = f.Generate(compiler.Output{Go: *goOut, C: *cOut, Harbour: *hbOut, Xbase: *xppOut, AnsiMethods: *ansi, Package: *pkg, Prefix: *prefix})
+	if errors.Is(err, compiler.ErrNothing) {
+		return fmt.Errorf("gen: nothing to write (-go, -c, -hb or -xpp)")
 	}
-	// a name given here wins; then the one the declaration proposes in a
-	// names section; then the service, or the file name
-	if *pkg == "" {
-		if *pkg = f.Package(); *pkg == "" {
-			*pkg = base
-		}
-	}
-	prefixOf := func(lang string) string {
-		if *prefix != "" {
-			return *prefix
-		}
-		if p := f.Prefix(lang); p != "" {
-			return p
-		}
-		return base
-	}
-	if *goOut != "" {
-		b, err := gen.Go(f, *pkg)
-		if err != nil {
-			return err
-		}
-		if err := write(*goOut, b); err != nil {
-			return err
-		}
-		skel, err := gen.GoHandler(f, *pkg)
-		if err != nil {
-			return err
-		}
-		if skel != nil {
-			if err := write(filepath.Join(filepath.Dir(*goOut), *pkg+"_handler-go.txt"), skel); err != nil {
-				return err
-			}
-		}
-	}
-	if *cOut != "" {
-		h, c, err := gen.C(f, prefixOf(schema.C), *cOut)
-		if err != nil {
-			return err
-		}
-		if err := write(*cOut, h); err != nil {
-			return err
-		}
-		if err := write(swapExt(*cOut, ".c"), c); err != nil {
-			return err
-		}
-		skel, err := gen.CHandler(f, prefixOf(schema.C), *cOut)
-		if err != nil {
-			return err
-		}
-		if skel != nil {
-			if err := write(filepath.Join(filepath.Dir(*cOut), prefixOf(schema.C)+"_handler-c.txt"), skel); err != nil {
-				return err
-			}
-		}
-	}
-	if *hbOut != "" {
-		ch := swapExt(*hbOut, ".ch")
-		chb, prg, err := gen.Harbour(f, prefixOf(schema.Harbour), ch)
-		if err != nil {
-			return err
-		}
-		if err := write(ch, chb); err != nil {
-			return err
-		}
-		if err := write(*hbOut, prg); err != nil {
-			return err
-		}
-		// the skeleton of the handler, next to the code and named after
-		// the prefix: sqlbk_handler-prg.txt
-		skel, err := gen.HarbourHandler(f, prefixOf(schema.Harbour), ch)
-		if err != nil {
-			return err
-		}
-		if skel != nil {
-			if err := write(filepath.Join(filepath.Dir(*hbOut), prefixOf(schema.Harbour)+"_handler-prg.txt"), skel); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-func load(path string) (*schema.File, error) {
-	return schema.ParseFile(path)
-}
-
-// defaultName is the .kvp base name as an identifier: "my-api.kvp" -> "my_api".
-func defaultName(path string) string {
-	n := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
-	n = regexp.MustCompile(`[^a-z0-9_]`).ReplaceAllString(strings.ToLower(n), "_")
-	if n == "" || n[0] < 'a' || n[0] > 'z' {
-		n = "kvp_" + n
-	}
-	return n
-}
-
-func swapExt(path, ext string) string {
-	return strings.TrimSuffix(path, filepath.Ext(path)) + ext
-}
-
-// write leaves a file untouched when its content is already b, so a build
-// that depends on timestamps does not rebuild for nothing.
-func write(path string, b []byte) error {
-	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, b) {
-		return nil
-	}
-	return os.WriteFile(path, b, 0o644)
+	return err
 }

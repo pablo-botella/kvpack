@@ -21,6 +21,10 @@ const (
 	CmdEvery  uint32 = 4
 )
 
+// ServiceID is the id of service api: the high 16 bits of the command of each of
+// its calls on the wire, the low 16 being the number of the command.
+const ServiceID uint16 = 0x0000
+
 // Login is the request of command login (1).
 type Login struct {
 	User     string    // key 1
@@ -883,6 +887,10 @@ func (s *Every) Unpack(m *kvpack.Message) error {
 // travels through. Dispatch creates the message of the command, unpacks the
 // request into it and calls the handler: what is replied, and how it
 // reaches the caller, is the handler's, with the message and the context.
+//
+// The command of the message Dispatch takes is the number of the command
+// alone: whoever serves several services tells them apart by the id in the
+// high 16 bits (ServiceID) and takes it out before calling Dispatch.
 
 // LoginMsg is the message of a call to command login (1): the request, unpacked,
 // and its reply, empty, to fill.
@@ -997,16 +1005,26 @@ type Caller interface {
 // Client makes the calls, over a Caller.
 type Client struct {
 	caller Caller
+	// Service is the id of the service its calls carry, in the high 16 bits
+	// of their command: ServiceID, unless the server has the service under
+	// another id.
+	Service uint16
 }
 
 // NewClient returns a client that calls through c.
-func NewClient(c Caller) *Client { return &Client{caller: c} }
+func NewClient(c Caller) *Client { return &Client{caller: c, Service: ServiceID} }
+
+// call sends the request m with the id of the service in its command.
+func (c *Client) call(ctx context.Context, m *kvpack.Message) (*kvpack.Message, error) {
+	m.Command = uint32(c.Service)<<16 | m.Command&0xFFFF
+	return c.caller.Call(ctx, m)
+}
 
 // Login calls command login (1). The error is the caller's, the one of a
 // reply that misses a required field, or the server's own text when it
 // replied with an error.
 func (c *Client) Login(ctx context.Context, req *Login) (*LoginReply, error) {
-	m, err := c.caller.Call(ctx, req.Pack())
+	m, err := c.call(ctx, req.Pack())
 	if err != nil {
 		return nil, err
 	}
@@ -1020,7 +1038,7 @@ func (c *Client) Login(ctx context.Context, req *Login) (*LoginReply, error) {
 // Ping calls command ping (2), which declares no reply. The error is the
 // caller's, or the server's own text when it replied with an error.
 func (c *Client) Ping(ctx context.Context, req *Heartbeat) error {
-	m, err := c.caller.Call(ctx, req.Pack())
+	m, err := c.call(ctx, req.Pack())
 	if err != nil {
 		return err
 	}
@@ -1034,7 +1052,7 @@ func (c *Client) Ping(ctx context.Context, req *Heartbeat) error {
 // reply that misses a required field, or the server's own text when it
 // replied with an error.
 func (c *Client) Query(ctx context.Context, req *Query) (*QueryReply, error) {
-	m, err := c.caller.Call(ctx, req.Pack())
+	m, err := c.call(ctx, req.Pack())
 	if err != nil {
 		return nil, err
 	}
@@ -1048,7 +1066,7 @@ func (c *Client) Query(ctx context.Context, req *Query) (*QueryReply, error) {
 // Every calls command every (4), which declares no reply. The error is the
 // caller's, or the server's own text when it replied with an error.
 func (c *Client) Every(ctx context.Context, req *Every) error {
-	m, err := c.caller.Call(ctx, req.Pack())
+	m, err := c.call(ctx, req.Pack())
 	if err != nil {
 		return err
 	}

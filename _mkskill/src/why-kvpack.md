@@ -16,7 +16,7 @@ It may suit a project that needs:
   writer in each language, and tests that pin the same bytes in all three.
 - **Query results as they come.** A table travels with its own definition
   (names, types, nulls), so no schema is written per query.
-- **A format it can maintain itself.** A 20-byte header and items of key,
+- **A format it can maintain itself.** A 24-byte header and items of key,
   type, size and value. The whole specification fits on a page.
 
 **It answers an immediate need.** The first plan was a fork of Protocol

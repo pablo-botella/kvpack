@@ -74,6 +74,11 @@ func Go(f *schema.File, pkg string) ([]byte, error) {
 		}
 	}
 	w(")\n")
+	if sv != nil {
+		w("\n// ServiceID is the id of %s: the high 16 bits of the command of each of\n", serviceWhat(f))
+		w("// its calls on the wire, the low 16 being the number of the command.\n")
+		w("const ServiceID uint16 = 0x%04X\n", f.ServiceID)
+	}
 
 	for _, bl := range f.Blocks {
 		goBlock(w, tn, bl)
@@ -336,6 +341,9 @@ func goService(f *schema.File, tn names) (*goSvc, error) {
 		taken[name] = what
 		return nil
 	}
+	if err := claim("ServiceID", "the id of the service", 1); err != nil {
+		return nil, err
+	}
 	if err := claim(sv.server, "the multiplexer", 1); err != nil {
 		return nil, err
 	}
@@ -376,16 +384,16 @@ func goService(f *schema.File, tn names) (*goSvc, error) {
 // and the multiplexer.
 func goServer(w func(string, ...any), sv *goSvc, tn names) {
 	cmds := sv.f.Commands()
-	what := "the commands of " + baseName(sv.f.Name)
-	if sv.f.Service != "" {
-		what = "service " + sv.f.Service
-	}
+	what := serviceWhat(sv.f)
 	w("\n// The server side, with no transport in it. An application implements %s,\n", sv.handler)
 	w("// a method per command, and gives it to a %s; whoever receives a message\n", sv.server)
 	w("// calls Dispatch with it and with the context of that call, which only\n")
 	w("// travels through. Dispatch creates the message of the command, unpacks the\n")
 	w("// request into it and calls the handler: what is replied, and how it\n")
 	w("// reaches the caller, is the handler's, with the message and the context.\n")
+	w("//\n// The command of the message Dispatch takes is the number of the command\n")
+	w("// alone: whoever serves several services tells them apart by the id in the\n")
+	w("// high 16 bits (ServiceID) and takes it out before calling Dispatch.\n")
 	for _, b := range cmds {
 		name := sv.msg[b.Name]
 		r := sv.reply[b.Name]
@@ -476,20 +484,25 @@ func goClient(w func(string, ...any), sv *goSvc, tn names) {
 	w("// command, which packs the request, hands it to a %s and unpacks the\n// reply.\n", sv.caller)
 	w("\n// %s is what carries a call: it sends a message and returns the reply\n// to it. A transport is one.\n", sv.caller)
 	w("type %s interface {\n\tCall(ctx context.Context, req *kvpack.Message) (*kvpack.Message, error)\n}\n", sv.caller)
-	w("\n// %s makes the calls, over a %s.\ntype %s struct {\n\tcaller %s\n}\n", sv.client, sv.caller, sv.client, sv.caller)
-	w("\n// New%s returns a client that calls through c.\nfunc New%s(c %s) *%s { return &%s{caller: c} }\n", sv.client, sv.client, sv.caller, sv.client, sv.client)
+	w("\n// %s makes the calls, over a %s.\ntype %s struct {\n\tcaller %s\n", sv.client, sv.caller, sv.client, sv.caller)
+	w("\t// Service is the id of the service its calls carry, in the high 16 bits\n")
+	w("\t// of their command: ServiceID, unless the server has the service under\n\t// another id.\n\tService uint16\n}\n")
+	w("\n// New%s returns a client that calls through c.\nfunc New%s(c %s) *%s { return &%s{caller: c, Service: ServiceID} }\n", sv.client, sv.client, sv.caller, sv.client, sv.client)
+	w("\n// call sends the request m with the id of the service in its command.\n")
+	w("func (c *%s) call(ctx context.Context, m *kvpack.Message) (*kvpack.Message, error) {\n", sv.client)
+	w("\tm.Command = uint32(c.Service)<<16 | m.Command&0xFFFF\n\treturn c.caller.Call(ctx, m)\n}\n")
 	for _, b := range sv.f.Commands() {
 		name, req := camel(b.Name), tn.camel(b)
 		if r := sv.reply[b.Name]; r != nil {
 			w("\n// %s calls command %s (%d). The error is the caller's, the one of a\n// reply that misses a required field, or the server's own text when it\n// replied with an error.\n", name, b.Name, b.Number)
 			w("func (c *%s) %s(ctx context.Context, req *%s) (*%s, error) {\n", sv.client, name, req, tn.camel(r))
-			w("\tm, err := c.caller.Call(ctx, req.Pack())\n\tif err != nil {\n\t\treturn nil, err\n\t}\n")
+			w("\tm, err := c.call(ctx, req.Pack())\n\tif err != nil {\n\t\treturn nil, err\n\t}\n")
 			w("\treply := new(%s)\n\tif err := reply.Unpack(m); err != nil {\n\t\treturn nil, err\n\t}\n\treturn reply, nil\n}\n", tn.camel(r))
 			continue
 		}
 		w("\n// %s calls command %s (%d), which declares no reply. The error is the\n// caller's, or the server's own text when it replied with an error.\n", name, b.Name, b.Number)
 		w("func (c *%s) %s(ctx context.Context, req *%s) error {\n", sv.client, name, req)
-		w("\tm, err := c.caller.Call(ctx, req.Pack())\n\tif err != nil {\n\t\treturn err\n\t}\n")
+		w("\tm, err := c.call(ctx, req.Pack())\n\tif err != nil {\n\t\treturn err\n\t}\n")
 		w("\tif text, bad := m.ErrorText(); bad {\n\t\treturn errors.New(text)\n\t}\n\treturn nil\n}\n")
 	}
 }

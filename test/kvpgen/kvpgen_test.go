@@ -21,7 +21,7 @@ import (
 // canonicalReplyHex is the reply the Go, C (c/test_api.c) and Harbour
 // (hb/test_api.prg) generated code must all write and read: a change in one
 // generator that alters these bytes breaks the other two tests on purpose.
-const canonicalReplyHex = "4b5650010100000005000000400100000c0f37fa0100040003000000616e6e020003000800000000f1536500000000050006001e0000004b56500165000000010000000a000000e6db35f00100040002000000646904000600670000004b56500164000000050000005300000022dac938010001000400000007000000020004000100000061070006001e0000004b56500165000000010000000a00000055d90c4f0100040002000000626f06000100040000000100000006000100040000000200000004000600880000004b565001640000000700000074000000411e320d01000100040000000800000002000400010000006203000200080000000500000000000000070006001e0000004b56500165000000010000000a000000455dc3a201000400020000006379080007000100000001090008000800000000000000000004400a000900080000003230323631313131"
+const canonicalReplyHex = "4b56500201000000050000009001000078599d4c000000000100040003000000616e6e0000000000020003000800000000f153650000000005000600280000004b565002650000000100000010000000376ccbfd000000000100040002000000646900000000000004000600880000004b56500264000000050000007000000092b556d300000000010001000400000007000000000000000200040001000000610000000000000007000600280000004b5650026500000001000000100000008a507458000000000100040002000000626f000000000000060001000400000001000000000000000600010004000000020000000000000004000600a80000004b5650026400000007000000900000001f0e98990000000001000100040000000800000000000000020004000100000062000000000000000300020008000000050000000000000007000600280000004b565002650000000100000010000000e0f9d090000000000100040002000000637900000000000008000700010000000100000000000000090008000800000000000000000004400a000900080000003230323631313131"
 
 func canonicalReply() api.LoginReply {
 	return api.LoginReply{
@@ -72,8 +72,8 @@ func TestServiceOfTheTests(t *testing.T) {
 		if b.Name != "ping" {
 			continue
 		}
-		if g, c, h := f.TypeName(schema.Go, b), f.TypeName(schema.C, b), f.TypeName(schema.Harbour, b); g != "heartbeat" || c != "api_heartbeat" || h != "api_heartbeat" {
-			t.Errorf("the request of ping is named %q, %q, %q", g, c, h)
+		if g, c, h, x := f.TypeName(schema.Go, b), f.TypeName(schema.C, b), f.TypeName(schema.Harbour, b), f.TypeName(schema.Xbase, b); g != "heartbeat" || c != "api_heartbeat" || h != "api_heartbeat" || x != "api_heartbeat" {
+			t.Errorf("the request of ping is named %q, %q, %q, %q", g, c, h, x)
 		}
 	}
 }
@@ -82,7 +82,7 @@ func TestServiceOfTheTests(t *testing.T) {
 // generates them again in memory and compares. Regenerate them with gen.bat,
 // or gen.sh, in this folder, which run
 //
-//	kvpack gen -go api/api_kvp.go -c c/api_kvp.h -hb hb/api_kvp.prg api.kvp
+//	kvpack gen -go api/api_kvp.go -c c/api_kvp.h api.kvp
 func TestGeneratedFresh(t *testing.T) {
 	f := load(t)
 	goSrc, err := gen.Go(f, "api")
@@ -90,14 +90,6 @@ func TestGeneratedFresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	h, c, err := gen.C(f, "api", "c/api_kvp.h")
-	if err != nil {
-		t.Fatal(err)
-	}
-	ch, prg, err := gen.Harbour(f, "api", "hb/api_kvp.ch")
-	if err != nil {
-		t.Fatal(err)
-	}
-	skel, err := gen.HarbourHandler(f, "api", "hb/api_kvp.ch")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,8 +102,8 @@ func TestGeneratedFresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	for path, want := range map[string][]byte{
-		"api/api_kvp.go": goSrc, "c/api_kvp.h": h, "c/api_kvp.c": c, "hb/api_kvp.ch": ch, "hb/api_kvp.prg": prg,
-		"hb/api_handler-prg.txt": skel, "api/api_handler-go.txt": goSkel, "c/api_handler-c.txt": cSkel,
+		"api/api_kvp.go": goSrc, "c/api_kvp.h": h, "c/api_kvp.c": c,
+		"api/api_handler-go.txt": goSkel, "c/api_handler-c.txt": cSkel,
 	} {
 		got, err := os.ReadFile(path)
 		if err != nil {
@@ -245,7 +237,7 @@ func TestCErrors(t *testing.T) {
 // and read: a nullable field sent as a null, an optional nullable one that
 // is null and so left out, a record, and a tupleset (id int32, name text)
 // with the tuples 1, "Ana" and 2, null.
-const canonicalQueryHex = "4b5650010300000006000000930000000704f72e01000100040000000700000002000a0000000000040006001e0000004b56500165000000010000000a000000e6db35f00100040002000000646905000b001e000000020000000100020000006964000000000400040000006e616d650000000005000c001300000001000400000001000000040003000000416e6105000c0010000000010004000000020000000a0000000000"
+const canonicalQueryHex = "4b5650020300000006000000c00000001f313447000000000100010004000000070000000000000002000a000000000004000600280000004b565002650000000100000010000000376ccbfd000000000100040002000000646900000000000005000b002800000002000000000000000100020000000000696400000000000004000400000000006e616d650000000005000c0020000000010001000400000001000000000000000200040003000000416e61000000000005000c00180000000100010004000000020000000000000002000a0000000000"
 
 func canonicalQuery() api.QueryReply {
 	rows := kvpack.NewTupleSet(kvpack.NewTupleDef().Field("id", kvpack.Int32).Field("name", kvpack.Text))
@@ -349,9 +341,9 @@ func TestNullable(t *testing.T) {
 //	nulls  the same with every field that can be null set to null: the
 //	       nullable ones go as nulls, the optional nullable ones are left out
 const (
-	everyFullHex  = "4b56500104000000400000003b0500007860084f0100010004000000ffffffff02000200080000000000000000010000030003000800000000f153650000000004000400040000007465787405000500030000000001ff060007000100000001070008000800000000000000000004400800090008000000323032363131313209000600140000004b565001090000000000000000000000000000000a0006001d0000004b5650016500000001000000090000005e1d56860100040001000000720b000100040000000b0000000c000200080000000c000000000000000d000300080000000df15365000000000e000400010000006f0f000500010000000f100007000100000001110008000800000000000000008031401200090008000000323032363031313813000600140000004b56500113000000000000000000000000000000140006001d0000004b565001650000000100000009000000877150e501000400010000006f15000100040000001500000016000200080000001600000000000000170003000800000017f153650000000018000400010000006e1900050001000000191a00070001000000011b000800080000000000000000803b401c0009000800000032303236303132381d000600140000004b5650011d0000000000000000000000000000001e0006001d0000004b5650016500000001000000090000001141579201000400010000006e1f000100040000001f00000020000200080000002000000000000000210003000800000021f153650000000022000400020000006f6e23000500010000002324000700010000000125000800080000000000000000c042402600090008000000323032363032313827000600140000004b56500127000000000000000000000000000000280006001e0000004b56500165000000010000000a0000008e97a58d01000400020000006f6e2900010004000000010000002900010004000000feffffff2a0002000800000003000000000000002a00020008000000fcffffffffffffff2b000300080000002bf15365000000002b0003000800000000000000000000002c00040001000000612c000400000000002d0005000200000001022d000500000000002e00070001000000012e00070001000000002f00080008000000000000000000e03f2f00080008000000000000000000f8bf300009000800000032303236303130313000090008000000202020202020202031000600140000004b5650010100000000000000000000000000000031000600140000004b56500102000000000000000000000000000000320006001d0000004b56500165000000010000000900000040f48366010004000100000078320006001d0000004b565001650000000100000009000000d6c4841101000400010000007933000b006d0000000900000001000100000069000000000200010000006a00000000030001000000740000000004000100000073060000006c656e3d343005000100000062000000000600010000006d000000000700010000006b000000000800010000006600000000090001000000640000000033000c007300000001000400000001000000020008000000020000000000000003000800000003f1536500000000040003000000416e61050001000000040600140000004b56500105000000000000000000000000000000070001000000010800080000000000000000001a40090008000000323032363037303733000c00360000000a00000000000a00000000000a00000000000a00000000000a00000000000a00000000000a00000000000a00000000000a000000000034000b000f000000010000000100010000006e00000000"
-	everyNullsHex = "4b565001040000001500000001010000ecb25ee1010001000400000000000000020002000800000000000000000000000300030008000000000000000000000004000400000000000500050000000000060007000100000000070008000800000000000000000000000800090008000000202020202020202009000600140000004b565001000000000000000000000000000000000a0006001c0000004b565001650000000100000008000000e19d1932010004000000000015000a000000000016000a000000000017000a000000000018000a000000000019000a00000000001a000a00000000001b000a00000000001c000a00000000001d000a00000000001e000a000000000033000b000400000000000000"
-	everyZerosHex = "4b565001040000001f000000fb010000d3e7d1a4010001000400000000000000020002000800000000000000000000000300030008000000000000000000000004000400000000000500050000000000060007000100000000070008000800000000000000000000000800090008000000202020202020202009000600140000004b565001000000000000000000000000000000000a0006001c0000004b565001650000000100000008000000e19d193201000400000000001500010004000000000000001600020008000000000000000000000017000300080000000000000000000000180004000000000019000500000000001a00070001000000001b0008000800000000000000000000001c0009000800000020202020202020201d000600140000004b565001000000000000000000000000000000001e0006001c0000004b565001650000000100000008000000e19d193201000400000000001f0001000400000000000000200002000800000000000000000000002100030008000000000000000000000022000400000000002300050000000000240007000100000000250008000800000000000000000000002600090008000000202020202020202027000600140000004b56500100000000000000000000000000000000280006001c0000004b565001650000000100000008000000e19d1932010004000000000033000b000400000000000000"
+	everyFullHex  = "4b5650020400000040000000900600007a411f24000000000100010004000000ffffffff0000000002000200080000000000000000010000030003000800000000f15365000000000400040004000000746578740000000005000500030000000001ff000000000006000700010000000100000000000000070008000800000000000000000004400800090008000000323032363131313209000600180000004b56500209000000000000000000000000000000000000000a000600280000004b5650026500000001000000100000005d8faf2e00000000010004000100000072000000000000000b000100040000000b000000000000000c000200080000000c000000000000000d000300080000000df15365000000000e000400010000006f000000000000000f000500010000000f0000000000000010000700010000000100000000000000110008000800000000000000008031401200090008000000323032363031313813000600180000004b565002130000000000000000000000000000000000000014000600280000004b565002650000000100000010000000a7ab11c90000000001000400010000006f000000000000001500010004000000150000000000000016000200080000001600000000000000170003000800000017f153650000000018000400010000006e00000000000000190005000100000019000000000000001a0007000100000001000000000000001b000800080000000000000000803b401c0009000800000032303236303132381d000600180000004b5650021d000000000000000000000000000000000000001e000600280000004b56500265000000010000001000000039abbb050000000001000400010000006e000000000000001f000100040000001f0000000000000020000200080000002000000000000000210003000800000021f153650000000022000400020000006f6e000000000000230005000100000023000000000000002400070001000000010000000000000025000800080000000000000000c042402600090008000000323032363032313827000600180000004b565002270000000000000000000000000000000000000028000600280000004b565002650000000100000010000000ef4e06650000000001000400020000006f6e000000000000290001000400000001000000000000002900010004000000feffffff000000002a0002000800000003000000000000002a00020008000000fcffffffffffffff2b000300080000002bf15365000000002b0003000800000000000000000000002c0004000100000061000000000000002c000400000000002d0005000200000001020000000000002d000500000000002e0007000100000001000000000000002e0007000100000000000000000000002f00080008000000000000000000e03f2f00080008000000000000000000f8bf300009000800000032303236303130313000090008000000202020202020202031000600180000004b565002010000000000000000000000000000000000000031000600180000004b565002020000000000000000000000000000000000000032000600280000004b56500265000000010000001000000095936fbf000000000100040001000000780000000000000032000600280000004b5650026500000001000000100000000b93c573000000000100040001000000790000000000000033000b00a000000009000000000000000100010000000000690000000000000002000100000000006a0000000000000003000100000000007400000000000000040001000600000073000000000000006c656e3d343000000500010000000000620000000000000006000100000000006d0000000000000007000100000000006b00000000000000080001000000000066000000000000000900010000000000640000000000000033000c00a00000000100010004000000010000000000000002000200080000000200000000000000030003000800000003f15365000000000400040003000000416e6100000000000500050001000000040000000000000006000600180000004b56500205000000000000000000000000000000000000000700070001000000010000000000000008000800080000000000000000001a400900090008000000323032363037303733000c004800000001000a000000000002000a000000000003000a000000000004000a000000000005000a000000000006000a000000000007000a000000000008000a000000000009000a000000000034000b0018000000010000000000000001000100000000006e00000000000000"
+	everyNullsHex = "4b565002040000001500000018010000fcf21500000000000100010004000000000000000000000002000200080000000000000000000000030003000800000000000000000000000400040000000000050005000000000006000700010000000000000000000000070008000800000000000000000000000800090008000000202020202020202009000600180000004b56500200000000000000000000000000000000000000000a000600200000004b565002650000000100000008000000e19d193200000000010004000000000015000a000000000016000a000000000017000a000000000018000a000000000019000a00000000001a000a00000000001b000a00000000001c000a00000000001d000a00000000001e000a000000000033000b00080000000000000000000000"
+	everyZerosHex = "4b565002040000001f000000380200000530a671000000000100010004000000000000000000000002000200080000000000000000000000030003000800000000000000000000000400040000000000050005000000000006000700010000000000000000000000070008000800000000000000000000000800090008000000202020202020202009000600180000004b56500200000000000000000000000000000000000000000a000600200000004b565002650000000100000008000000e19d1932000000000100040000000000150001000400000000000000000000001600020008000000000000000000000017000300080000000000000000000000180004000000000019000500000000001a0007000100000000000000000000001b0008000800000000000000000000001c0009000800000020202020202020201d000600180000004b56500200000000000000000000000000000000000000001e000600200000004b565002650000000100000008000000e19d19320000000001000400000000001f00010004000000000000000000000020000200080000000000000000000000210003000800000000000000000000002200040000000000230005000000000024000700010000000000000000000000250008000800000000000000000000002600090008000000202020202020202027000600180000004b565002000000000000000000000000000000000000000028000600200000004b565002650000000100000008000000e19d193200000000010004000000000033000b00080000000000000000000000"
 )
 
 func ts(sec int64) time.Time { return time.Unix(sec, 0).UTC() }
@@ -712,15 +704,15 @@ var onNull = []string{"OnInt32Null", "OnInt64Null", "OnTsNull", "OnTextNull", "O
 	"OnBoolNull", "OnFloat64Null", "OnDsNull", "OnMsgNull", "OnRecNull"}
 
 // A record that always holds itself has no empty value: its own would hold
-// another, without end. Go and Harbour refuse it (C refuses any record that
-// contains itself other than in a list).
+// another, without end. Go, Harbour and Xbase++ refuse it (C refuses any
+// record that contains itself other than in a list).
 func TestHoldsItself(t *testing.T) {
 	for src, bad := range map[string]bool{
-		"record a = 1\n next a = 1":                                         true,
-		"record a = 1\n next a = 1 nullable":                                true,
+		"record a = 1\n link a = 1":                                         true,
+		"record a = 1\n link a = 1 nullable":                                true,
 		"record a = 1\n b b = 1\nrecord b = 2\n a a = 1 optional nullable":  true,
-		"record a = 1\n next a = 1 optional":                                false,
-		"record a = 1\n next a = 1 list":                                    false,
+		"record a = 1\n link a = 1 optional":                                false,
+		"record a = 1\n link a = 1 list":                                    false,
 		"record a = 1\n b b = 1\nrecord b = 2\n a a = 1 optional\n c c = 2": true,
 	} {
 		if strings.Contains(src, "c c = 2") {
@@ -731,8 +723,9 @@ func TestHoldsItself(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, errGo := gen.Go(f, "t")
-		_, _, errHb := gen.Harbour(f, "t", "t.ch")
-		for lang, err := range map[string]error{"Go": errGo, "Harbour": errHb} {
+		_, _, errHb := gen.Harbour(f, "t", false)
+		_, _, errXb := gen.Xbase(f, "t", false)
+		for lang, err := range map[string]error{"Go": errGo, "Harbour": errHb, "Xbase++": errXb} {
 			if bad && (err == nil || !strings.Contains(err.Error(), "always holds itself")) {
 				t.Errorf("%s, %q: %v, want it refused", lang, src, err)
 			}
@@ -741,6 +734,34 @@ func TestHoldsItself(t *testing.T) {
 			}
 		}
 	}
+}
+
+// What is only a word of Harbour, or a method of its classes, is a name in
+// Xbase++.
+func TestXbaseNames(t *testing.T) {
+	f, err := schema.Parse("t.kvp", strings.NewReader("command a = 1\n error text = 1\n super_x int32 = 2\n endfor text = 3\n encode text = 4\n cerror text = 5\nrecord b = 2\n n_service int32 = 1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := gen.Xbase(f, "t", true); err != nil {
+		t.Error(err)
+	}
+}
+
+type classes func(*schema.File, string, bool) ([]gen.PrgFile, []string, error)
+
+// classesText is the text of all the .prg of the classes for Harbour or Xbase++.
+func classesText(t *testing.T, classes classes, f *schema.File, prefix string) []byte {
+	t.Helper()
+	files, missing, err := classes(f, prefix, false)
+	if err != nil || len(missing) > 0 {
+		t.Fatalf("%v %q", err, missing)
+	}
+	var all []byte
+	for _, x := range files {
+		all = append(all, x.Text...)
+	}
+	return all
 }
 
 // The zero Time is no moment: it travels as 0, what C and Harbour write for
@@ -767,6 +788,30 @@ func TestService(t *testing.T) {
 	if err != nil || f.Service != "sqlbk" {
 		t.Fatalf("%v %+v", err, f)
 	}
+	// the id of the service: decimal or hexadecimal, 0 when none is written
+	for src, want := range map[string]uint16{
+		"service a\ncommand c = 1":              0,
+		"service a id 0\ncommand c = 1":         0,
+		"service a id 240\ncommand c = 1":       240,
+		"service a id 010\ncommand c = 1":       10, // decimal: a leading zero is no octal
+		"service a id 0x00F0\ncommand c = 1":    0xF0,
+		"service a id 0XffFF\ncommand c = 1":    0xFFFF,
+		"service a id 65535\ncommand c = 65535": 65535,
+	} {
+		f, err := schema.Parse("t.kvp", strings.NewReader(src))
+		if err != nil || f.ServiceID != want || f.Service != "a" {
+			t.Errorf("%q: %v, id %d, want %d", src, err, f.ServiceID, want)
+		}
+	}
+	// a record takes any uint32: it never travels as a call
+	if _, err := schema.Parse("t.kvp", strings.NewReader("command c = 1\nrecord r = 4294967295\n x text = 1")); err != nil {
+		t.Error(err)
+	}
+	// a field may be called service, with a type called id or not, inside a block
+	f, err = schema.Parse("t.kvp", strings.NewReader("record id = 9\n x text = 1\ncommand a = 1\n service id = 1"))
+	if err != nil || f.Service != "" || len(f.Blocks[1].Fields) != 1 {
+		t.Fatalf("%v %+v", err, f)
+	}
 	// a field may still be called service, or include
 	f, err = schema.Parse("t.kvp", strings.NewReader("command a = 1\n service text = 1\n include int32 = 2"))
 	if err != nil || f.Service != "" || len(f.Blocks[0].Fields) != 2 {
@@ -777,7 +822,14 @@ func TestService(t *testing.T) {
 		{"service sqlbk\nrecord r = 1\n x text = 1", "a service has one or more commands"},
 		{"service a\nservice b\ncommand c = 1", "already declared (a)"},
 		{"service Sql\ncommand c = 1", "lowercase"},
-		{"service a = 2\ncommand c = 1", `expected "service name"`},
+		{"service a = 2\ncommand c = 1", `expected "service name [id number]"`},
+		{"service a id\ncommand c = 1", `expected "service name [id number]"`},
+		{"service a id x\ncommand c = 1", `id "x" is not a number of 16 bits`},
+		{"service a id 65536\ncommand c = 1", `id "65536" is not a number of 16 bits`},
+		{"service a id 0x10000\ncommand c = 1", `id "0x10000" is not a number of 16 bits`},
+		{"service a id -1\ncommand c = 1", `id "-1" is not a number of 16 bits`},
+		{"service a id 010\ncommand c = 65536", "command c: number 65536 does not fit in 16 bits"},
+		{"command c = 65536", "command c: number 65536 does not fit in 16 bits"},
 		{"include \"other.kvp\"\ncommand c = 1", "not read from a file"},
 		{"include other.kvp\ncommand c = 1", `expected "include \"file.kvp\""`},
 	} {
@@ -885,6 +937,7 @@ func TestNames(t *testing.T) {
 		"names go\n package = sqldb\n command query = sqlbk_query\n reply query = sqlbk_q_response\n" +
 		"names c\n prefix = sq\n command * = call_sqlbk_*\n reply * = res_sqlbk_*\n" +
 		"names harbour\n command * = call_*\n command ping = just_ping\n" +
+		"names xbase\n command * = xb_*\n prefix = sqx\n" +
 		"names go server\n service = sqlbk_service\n" +
 		"names * client\n service = sqlbk_client\n" +
 		"command query = 1\n sql text = 1\n one result = 2\n" +
@@ -921,13 +974,16 @@ func TestNames(t *testing.T) {
 		{schema.Harbour, schema.Command, "query", "call_query"},
 		{schema.Harbour, schema.Command, "ping", "just_ping"}, // its own line wins over the pattern
 		{schema.Harbour, schema.Reply, "query", ""},
+		{schema.Xbase, schema.Command, "query", "xb_query"},
+		{schema.Xbase, schema.Command, "ping", "xb_ping"},
+		{schema.Xbase, schema.Record, "result", "sqlbk_record"}, // from the section for all
 	} {
 		if got := f.TypeName(c.lang, block(c.kind, c.name)); got != c.want {
 			t.Errorf("%s, %s %s: %q, want %q", c.lang, c.kind, c.name, got, c.want)
 		}
 	}
-	if f.Package() != "sqldb" || f.Prefix(schema.C) != "sq" || f.Prefix(schema.Harbour) != "" {
-		t.Errorf("package %q, prefixes %q %q", f.Package(), f.Prefix(schema.C), f.Prefix(schema.Harbour))
+	if f.Package() != "sqldb" || f.Prefix(schema.C) != "sq" || f.Prefix(schema.Harbour) != "" || f.Prefix(schema.Xbase) != "sqx" {
+		t.Errorf("package %q, prefixes %q %q %q", f.Package(), f.Prefix(schema.C), f.Prefix(schema.Harbour), f.Prefix(schema.Xbase))
 	}
 	if f.ServiceName(schema.Go, "server") != "sqlbk_service" || f.ServiceName(schema.Go, "client") != "sqlbk_client" ||
 		f.ServiceName(schema.C, "client") != "sqlbk_client" || f.ServiceName(schema.C, "server") != "" {
@@ -943,10 +999,13 @@ func TestNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, prg, err := gen.Harbour(f, "sqlbk", "t.ch")
+	// the Harbour and Xbase++ classes have no tuplesets yet
+	fx, err := schema.Parse("t.kvp", strings.NewReader(strings.ReplaceAll(src, " tupleset ", " text ")))
 	if err != nil {
 		t.Fatal(err)
 	}
+	prg := classesText(t, gen.Harbour, fx, "sqlbk")
+	xprg := classesText(t, gen.Xbase, fx, "sqx")
 	for what, c := range map[string]struct {
 		src  []byte
 		want []string
@@ -963,9 +1022,10 @@ func TestNames(t *testing.T) {
 			"} sq_query_msg;", "call_sqlbk_query request;", "res_sqlbk_query reply;", "} sq_handler;",
 			"int sq_dispatch(const sq_handler *h, void *app, const kvp_buffer *b, void *ctx);"}},
 		"C source": {c, []string{"sqlbk_record_put(&sub, a, &s->one.value);", "rc = sqlbk_record_read(b, &sub, &s->one.value);"}},
-		"Harbour": {prg, []string{"CREATE CLASS CallQuery ", "CREATE CLASS JustPing ", "CREATE CLASS SqlbkQueryReply ", "CREATE CLASS SqlbkRecord ",
-			"::one := SqlbkRecord():New()", "oSub := SqlbkRecord():New()",
-			"CREATE CLASS SqlbkServer\n", "CREATE CLASS SqlbkQueryMsg INHERIT KvpMsg", "::request := CallQuery():New()", "::handler:OnQuery( oMsg, oCtx )"}},
+		"Harbour": {prg, []string{"CREATE CLASS call_query\n", "CREATE CLASS call_query_request INHERIT TKvpRequest\n", "CREATE CLASS call_query_response INHERIT TKvpResponse\n",
+			"CREATE CLASS just_ping\n", "CREATE CLASS sqlbk_record\n", "sqlbk_record():new()"}},
+		"Xbase++": {xprg, []string{"CLASS xb_query\r\n", "CLASS xb_query_request FROM TKvpRequest\r\n", "CLASS xb_query_response FROM TKvpResponse\r\n", "CLASS xb_ping\r\n",
+			"CLASS sqlbk_record\r\n", "sqlbk_record():new()"}},
 	} {
 		for _, want := range c.want {
 			if !bytes.Contains(c.src, []byte(want)) {
@@ -979,7 +1039,7 @@ func TestNames(t *testing.T) {
 		{"names go both\ncommand a = 1", "unknown side"},
 		{"names go client extra\ncommand a = 1", "expected"},
 		{"names\n package = x\ncommand a = 1", "package is of a go section"},
-		{"names go\n prefix = x\ncommand a = 1", "prefix is of a c or harbour section"},
+		{"names go\n prefix = x\ncommand a = 1", "prefix is of a c, harbour or xbase section"},
 		{"names\n command b = x\ncommand a = 1", "names: no command b"},
 		{"names\n reply a = x\ncommand a = 1", "names: no reply a"},
 		{"names\n record a = x\ncommand a = 1", "names: no record a"},
@@ -1170,5 +1230,197 @@ func TestClient(t *testing.T) {
 	}
 	if h.calls != 5 {
 		t.Errorf("%d calls", h.calls)
+	}
+}
+
+// seen is a Caller that keeps the command of the request and replies with
+// an empty message of it.
+type seen struct{ command uint32 }
+
+func (s *seen) Call(ctx context.Context, req *kvpack.Message) (*kvpack.Message, error) {
+	s.command = req.Command
+	return kvpack.New(req.Command), nil
+}
+
+// The command of a call carries the id of the service in its high 16 bits:
+// the one of the declaration, or the one the client is given.
+func TestClientServiceID(t *testing.T) {
+	if api.ServiceID != 0 {
+		t.Fatalf("ServiceID %d: the declaration of the tests names none", api.ServiceID)
+	}
+	s := &seen{}
+	c := api.NewClient(s)
+	ctx := context.Background()
+	if c.Service != api.ServiceID {
+		t.Fatalf("Service %d", c.Service)
+	}
+	if err := c.Ping(ctx, &api.Heartbeat{}); err != nil || s.command != api.CmdPing {
+		t.Errorf("no id: %v, command %#x", err, s.command)
+	}
+	c.Service = 0x00F0
+	if err := c.Ping(ctx, &api.Heartbeat{}); err != nil || s.command != 0x00F00000|api.CmdPing {
+		t.Errorf("id 0x00F0: %v, command %#x", err, s.command)
+	}
+	c.Service = 0xFFFF
+	if _, err := c.Query(ctx, &api.Query{Sql: "x"}); s.command != 0xFFFF0000|api.CmdQuery {
+		t.Errorf("id 0xFFFF: %v, command %#x", err, s.command)
+	}
+	// the server side knows the command by its number alone: with the id in
+	// it, the command is none of the service
+	m := kvpack.New(0x00F00000 | api.CmdPing)
+	if err := api.NewServer(&testHandler{}).Dispatch(ctx, m); err == nil {
+		t.Error("a command with a service id was dispatched")
+	}
+}
+
+// The id a declaration gives its service reaches the code of every language.
+func TestServiceIDGenerated(t *testing.T) {
+	f, err := schema.Parse("t.kvp", strings.NewReader("service sq id 0x00F0\ncommand query = 7\n sql text = 1\nreply query\n n int32 = 1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	goSrc, err := gen.Go(f, "sq")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, c, err := gen.C(f, "sq", "sq_kvp.h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hprg := classesText(t, gen.Harbour, f, "sq")
+	xprg := classesText(t, gen.Xbase, f, "sq")
+	for what, c := range map[string]struct {
+		src  []byte
+		want []string
+	}{
+		"Go": {goSrc, []string{"const ServiceID uint16 = 0x00F0\n", "CmdQuery uint32 = 7\n", "Service: ServiceID}",
+			"m.Command = uint32(c.Service)<<16 | m.Command&0xFFFF", "m, err := c.call(ctx, req.Pack())"}},
+		"C header": {h, []string{"#define SQ_SERVICE_ID 0x00F0u\n", "#define SQ_CMD_QUERY 7u\n", "    uint16_t service;\n} sq_client;",
+			"void sq_client_init(sq_client *c, int (*call)(void *transport, kvp_buffer *io), void *transport);"}},
+		"C source": {c, []string{"    c->service = SQ_SERVICE_ID;\n", "    kvp_set_service(p, c->service);\n"}},
+		"Harbour": {hprg, []string{"ACCESS n_service INLINE 240\n", "ACCESS n_command INLINE 7\n",
+			"::TKvpRequest:init( 7 , 240 )\n", "::TKvpResponse:init( 7 , 240 )\n"}},
+		"Xbase++": {xprg, []string{"PROPERTY  n_service IS CONSTANT  240\r\n", "PROPERTY  n_command IS CONSTANT  7\r\n",
+			"::TKvpRequest:init( 7 , 240 )\r\n", "::TKvpResponse:init( 7 , 240 )\r\n"}},
+	} {
+		for _, want := range c.want {
+			if !bytes.Contains(c.src, []byte(want)) {
+				t.Errorf("%s: no %q", what, want)
+			}
+		}
+	}
+	// a declaration with no command has no service to give an id to
+	f, err = schema.Parse("t.kvp", strings.NewReader("record r = 1\n x text = 1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	goSrc, _ = gen.Go(f, "sq")
+	if bytes.Contains(goSrc, []byte("ServiceID")) {
+		t.Error("a declaration with no command got a service id")
+	}
+	// the constant of the id is a name like the others
+	for _, src := range []string{
+		"command service = 1\n id int32 = 1",                // the key SQ_SERVICE_ID
+		"command a = 1\nrecord service_id = 2\n x text = 1", // the Go type ServiceID
+	} {
+		f, err := schema.Parse("t.kvp", strings.NewReader(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _, cerr := gen.C(f, "sq", "sq_kvp.h")
+		_, gerr := gen.Go(f, "sq")
+		if cerr == nil && gerr == nil {
+			t.Errorf("%q: the name of the service id was taken twice", src)
+		}
+	}
+}
+
+// The classes of Harbour and Xbase++: those in hb and xpp are the ones the
+// generator gives, and what TKvpReader cannot read yet is left out and named.
+// Regenerate them in this folder with
+//
+//	kvpack gen -hb hb -xpp xpp -genansimethods api.kvp
+//
+// which fails after writing them, naming query and every.
+func TestClassesFresh(t *testing.T) {
+	for folder, classes := range map[string]classes{"hb": gen.Harbour, "xpp": gen.Xbase} {
+		files, missing, err := classes(load(t), "api", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, f := range files {
+			names = append(names, f.Name)
+			got, err := os.ReadFile(folder + "/" + f.Name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			lf := func(b []byte) []byte { return bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n")) }
+			if !bytes.Equal(lf(got), lf(f.Text)) {
+				t.Errorf("%s/%s is stale: regenerate it (see the comment of this test)", folder, f.Name)
+			}
+		}
+		if want := []string{"api_login.prg", "api_heartbeat.prg", "api_records.prg"}; !reflect.DeepEqual(names, want) {
+			t.Errorf("%s: files %q, want %q", folder, names, want)
+		}
+		if want := []string{"command query: field rows of reply query is a tupleset", "command every: field l_int64 of command every is a list of int64"}; !reflect.DeepEqual(missing, want) {
+			t.Errorf("%s: missing %q, want %q", folder, missing, want)
+		}
+	}
+}
+
+// The names the classes refuse, in each language.
+func TestClassesNames(t *testing.T) {
+	// x_a is a name like any other when there are no ANSI methods, and the
+	// words of Xbase++ are no problem in Harbour
+	f, err := schema.Parse("t.kvp", strings.NewReader("command a = 1\n x text = 1\n x_a int32 = 2\n request int32 = 3\n end text = 4\n is bool = 5"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := gen.Harbour(f, "t", false); err != nil {
+		t.Error(err)
+	}
+	for _, c := range []struct{ decl, want string }{
+		{"command a = 1\n classname text = 1", `field name "classname" is taken in a Harbour class`},
+		{"command a = 1\n nil text = 1", `field name "nil" is taken in a Harbour class`},
+		{"command a = 1\n local text = 1", `field name "local" is taken in a Harbour class`},
+		{"command a = 1\n n_service int32 = 1", `field name "n_service" is taken`},
+		{"command a = 1\nreply a\n cerror text = 1", `field name "cerror" is taken`},
+		{"record a = 1\n n_record int32 = 1", `field name "n_record" is taken`},
+		{"command a = 1\n x text = 1\n x_a int32 = 2", `field name "x_a" is the one of the text x in the code page of the program`},
+		{"names harbour\n record r = tkvpreader\ncommand a = 1\nrecord r = 2\n x text = 1", "has the name of a class of kvpclass.prg"},
+		{"command a = 1\nrecord a_request = 100\n x text = 1", "the Harbour class t_a_request of record a_request has the name of a class of command a"},
+	} {
+		f, err := schema.Parse("t.kvp", strings.NewReader(c.decl))
+		if err != nil {
+			t.Fatalf("%q: %v", c.decl, err)
+		}
+		if _, _, err := gen.Harbour(f, "t", true); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%q: got %v, want %q", c.decl, err, c.want)
+		}
+	}
+
+	for _, c := range []struct{ decl, want string }{
+		{"command a = 1\n request int32 = 1", `field name "request" is taken in an Xbase++ class`},
+		{"command a = 1\n step int32 = 1", `field name "step" is taken`},
+		{"command a = 1\n classname text = 1", `field name "classname" is taken`},
+		{"names xbase\n record r = filetime64\ncommand a = 1\nrecord r = 2\n x text = 1", "has the name of a class of ot4xb"},
+		{"command a = 1\n is int32 = 1", `field name "is" is taken in an Xbase++ class`},
+		{"command a = 1\n n_service int32 = 1", `field name "n_service" is taken`},
+		{"command a = 1\nreply a\n cerror_a int32 = 1", `field name "cerror_a" is taken`},
+		{"command a = 1\nreply a\n cerror text = 1", `field name "cerror" is taken`},
+		{"record a = 1\n n_record int32 = 1", `field name "n_record" is taken in an Xbase++ class`},
+		{"command a = 1\n x text = 1\n x_a int32 = 2", `field name "x_a" is the one of the text x in ANSI`},
+		{"command a = 1\nrecord a_request = 100\n x text = 1", "the Xbase++ class t_a_request of record a_request has the name of a class of command a"},
+		{"command records = 1\nrecord b = 100\n x text = 1", "would both be written to t_records.prg"},
+		{"record a = 1\n x a = 1", "always holds itself"},
+	} {
+		f, err := schema.Parse("t.kvp", strings.NewReader(c.decl))
+		if err != nil {
+			t.Fatalf("%q: %v", c.decl, err)
+		}
+		if _, _, err := gen.Xbase(f, "t", true); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%q: got %v, want %q", c.decl, err, c.want)
+		}
 	}
 }

@@ -1,2 +1,4 @@
 * text=auto eol=lf
 *.md text eol=crlf
+# pbuild (Xbase++) reads a project file only with CRLF line ends
+*.xpj text eol=crlf

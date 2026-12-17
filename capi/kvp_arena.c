@@ -278,7 +278,9 @@ int kvp_tupleset_field(kvp_buffer *a, kvp_tupleset_st *t, uint16_t type, const c
     if (t->open || t->ntuples)                  /* the definition is closed by its first tuple */
         return KVP_E_FORMAT;
     n = strlen(name);
-    if (n > 0xFFFFFFFFu)
+    if (n > 0xFFFFu)                            /* its size has 16 bits */
+        return KVP_E_ARGUMENT;
+    if (t->nfields >= 0xFFFFu)                  /* the key of a field in a tuple too */
         return KVP_E_FULL;
     for (f = t->def; f; f = rd32(p)) {
         p = at(a, f, NODE_FIELD);
@@ -328,10 +330,12 @@ int kvp_tupleset_begin(kvp_buffer *a, kvp_tupleset_st *t)
     return KVP_OK;
 }
 
-/* value writes the next value of the open tuple: its type, size and bytes,
- * or the type KVP_NULL with none. */
+/* value writes the next value of the open tuple, an item whose key is its
+ * position: its type, size, bytes and padding, or the type KVP_NULL with
+ * none. */
 static int value(kvp_buffer *a, kvp_tupleset_st *t, uint16_t type, const void *bytes, uint32_t size)
 {
+    static const uint8_t zeros[KVP_ALIGN] = { 0 };
     const uint8_t *field;
     kvp_off off, next;
     int rc;
@@ -354,8 +358,14 @@ static int value(kvp_buffer *a, kvp_tupleset_st *t, uint16_t type, const void *b
     rc = take(a, KVP_TUPLE_FIELD_SIZE, bytes, size, &off);
     if (rc != KVP_OK)
         return t->error = rc;
-    wr16(a->data + off, type);
-    wr32(a->data + off + 2, size);
+    if (KVP_PADDING(size)) {
+        rc = kvp_buffer_append(a, zeros, KVP_PADDING(size));
+        if (rc != KVP_OK)
+            return t->error = rc;
+    }
+    wr16(a->data + off, (uint16_t)(t->filled + 1));
+    wr16(a->data + off + 2, type);
+    wr32(a->data + off + 4, size);
     t->end = (kvp_off)a->size;
     t->cur = next;
     t->filled++;
@@ -536,7 +546,7 @@ void kvp_put_int32(kvp_out *o, uint16_t key, int flags, const kvp_int32_st *f)
     } else if (w == PUT_VALUE) {
         if (o->live)
             kvp_add_int32(&o->w, key, f->value);
-        o->size += KVP_ITEM_SIZE + 4;
+        o->size += KVP_ITEM_SIZE + KVP_PAD(4);
     }
 }
 
@@ -572,7 +582,7 @@ void kvp_put_bool(kvp_out *o, uint16_t key, int flags, const kvp_bool_st *f)
     } else if (w == PUT_VALUE) {
         if (o->live)
             kvp_add_bool(&o->w, key, f->value);
-        o->size += KVP_ITEM_SIZE + 1;
+        o->size += KVP_ITEM_SIZE + KVP_PAD(1);
     }
 }
 
@@ -628,7 +638,7 @@ void kvp_put_bytes(kvp_out *o, const kvp_buffer *a, uint16_t key, uint16_t type,
     }
     if (o->live)
         kvp_add(&o->w, key, type, p, f->size);
-    o->size += KVP_ITEM_SIZE + (size_t)f->size;
+    o->size += KVP_ITEM_SIZE + KVP_PAD(f->size);
 }
 
 int kvp_put_begin(kvp_out *o, uint16_t key, int flags, int null, int has, kvp_out *sub, uint32_t command)
@@ -671,7 +681,7 @@ static void put_item(kvp_out *o, uint16_t key, uint16_t type, const kvp_item *it
 {
     if (o->live)
         kvp_add(&o->w, key, type, it->value, it->size);
-    o->size += KVP_ITEM_SIZE + (size_t)it->size;
+    o->size += KVP_ITEM_SIZE + KVP_PAD(it->size);
 }
 
 void kvp_put_list(kvp_out *o, const kvp_buffer *a, uint16_t key, uint16_t type, const kvp_span *src, const kvp_list_st *l)
@@ -695,7 +705,7 @@ void kvp_put_list(kvp_out *o, const kvp_buffer *a, uint16_t key, uint16_t type, 
         }
         if (o->live)
             kvp_add(&o->w, key, rd16(p + 4), p + NODE_LIST, size);
-        o->size += KVP_ITEM_SIZE + (size_t)size;
+        o->size += KVP_ITEM_SIZE + KVP_PAD(size);
     }
 }
 
@@ -708,14 +718,14 @@ void kvp_put_tupleset(kvp_out *o, const kvp_buffer *a, uint16_t key, int flags, 
     kvp_item it;
     kvp_off n;
     uint32_t name, meta, size;
-    size_t dsize = 4;                           /* the field count */
+    size_t dsize = KVP_TUPLEDEF_SIZE;
     if (!t->nfields && (flags & KVP_OPTIONAL))  /* no fields is the empty one */
         return;
     if (!t->def && source(o, a, src, &m) && kvp_get_tupledef(&m, key, &sdef) == KVP_OK) {
         /* the one that arrived, as it arrived */
         if (o->live)
             kvp_add(&o->w, key, KVP_TUPLEDEF, sdef.buf, sdef.size);
-        o->size += KVP_ITEM_SIZE + (size_t)sdef.size;
+        o->size += KVP_ITEM_SIZE + KVP_PAD(sdef.size);
         for (it = sdef.item; kvp_tuple_next(&m, &it) == KVP_OK; )
             put_item(o, key, KVP_TUPLE, &it);
         return;
@@ -733,7 +743,7 @@ void kvp_put_tupleset(kvp_out *o, const kvp_buffer *a, uint16_t key, int flags, 
         }
         if (o->live)
             kvp_tupledef_add(&def, rd16(p + 4), (const char *)p + NODE_FIELD, p + NODE_FIELD + name + 1, meta);
-        dsize += 10 + (size_t)name + meta;
+        dsize += KVP_TUPLEDEF_FIELD_SIZE + KVP_PAD(name) + KVP_PAD(meta);
     }
     if (o->live)
         kvp_end_tupledef(&o->w, &def);
@@ -747,7 +757,7 @@ void kvp_put_tupleset(kvp_out *o, const kvp_buffer *a, uint16_t key, int flags, 
         }
         if (o->live)
             kvp_add(&o->w, key, KVP_TUPLE, p + NODE_TUPLE, size);
-        o->size += KVP_ITEM_SIZE + (size_t)size;
+        o->size += KVP_ITEM_SIZE + KVP_PAD(size);
     }
 }
 

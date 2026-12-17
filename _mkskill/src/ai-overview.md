@@ -9,16 +9,21 @@ mkskill:
 `kvpack` is a tiny binary format that packs the data of a call (request or
 reply) between **Go**, **C** and **Harbour** programs: a `uint32` command
 plus a flat list of typed key/value items (`uint16` key, `uint16` type,
-`uint32` size, value), with a crc32 over the payload. 20-byte header, 8
-bytes per item, little-endian. No transport, nothing beyond the standard
+`uint32` size, value), with a crc32 over the payload. 24-byte header, 8
+bytes per item, everything aligned to 8 bytes, little-endian. No transport, nothing beyond the standard
 library of each language; code
-generation from a `.kvp` declaration is optional.
+generation from a `.kvp` declaration is optional. In generated code the
+command of a call is two numbers of 16 bits: the id of its service (high;
+0 when the declaration names none) and the number of the command (low).
 
 Module: `github.com/pablo-botella/kvpack`. The package imports only the
 standard library; the `kvpack` command, in the same module, also uses
 `mkskill` for its embedded docs. The C writer/reader (ANSI C; `kvpack.c`
 allocates nothing) and the Harbour wrapper live in `capi/`; all three
-implementations are tested against the same canonical messages.
+implementations are tested against the same canonical messages. Xbase++
+writes and reads through classes of ot4xb (`TKvpWriter`, `TKvpReader`), and
+`kvpack gen -xpp` generates classes over its `TKvpRequest` and
+`TKvpResponse`.
 
 ```sh
 go get github.com/pablo-botella/kvpack

@@ -5,9 +5,9 @@
 Command-line companion of [kvpack](https://pkg.go.dev/github.com/pablo-botella/kvpack):
 it reads a `.kvp` declaration — the commands, replies and records of an
 application, with named, typed, numbered fields — checks it, generates the
-code that packs and unpacks those messages in **Go**, **C** and **Harbour**,
+code that packs and unpacks those messages in **Go**, **C**, **Harbour** and **Xbase++**,
 together with a multiplexer for the side that serves the commands and a
-call per command for the side that asks, and validates message files
+call per command for the side that asks (Go and C), and validates message files
 against it.
 
 ## Install
@@ -25,7 +25,7 @@ go install github.com/pablo-botella/kvpack/cmd/kvpack@latest
 | Command | Description |
 |---|---|
 | `check file.kvp` | Read and check a declaration; print what it declares |
-| `gen [flags] file.kvp` | Generate Go, C and/or Harbour code |
+| `gen [flags] file.kvp` | Generate Go, C, Harbour and/or Xbase++ code |
 | `validate [-reply] file.kvp message.bin` | Check one message against the declaration and print it with names |
 | `version` | Print the version (embedded release + build info) |
 | `generate-claude-skill`, `generate-agent-docs` | Write the AI docs of kvpack |
@@ -37,8 +37,14 @@ go install github.com/pablo-botella/kvpack/cmd/kvpack@latest
 | `-go file` | Go code, package `-pkg`, and next to it `<package>_handler-go.txt`, the skeleton of the handler of the server side |
 | `-pkg name` | Go package name (default: the one a `names` section of the `.kvp` gives, then its service, then its base name) |
 | `-c file.h` | C header, and the `.c` of the same name next to it, and `<prefix>_handler-c.txt`, the skeleton of the handler |
-| `-hb file.prg` | Harbour classes, the `.ch` of the same name next to them, and `<prefix>_handler-prg.txt`: the skeleton of the handler of the server side, to copy and fill |
-| `-prefix p` | Prefix of the C and Harbour names (default: the one a `names` section of the `.kvp` gives, then its service, then its base name) |
+| `-hb folder` | Harbour classes over `capi/kvpclass.prg`: a `.prg` per command and `<prefix>_records.prg` |
+| `-xpp folder` | The same as Xbase++ classes over ot4xb, used in the same way |
+| `-genansimethods` | With `-hb` and `-xpp`: each text has another method, its name and `_a`, with the same text in ANSI (in Harbour, the code page of the program) |
+| `-prefix p` | Prefix of the C, Harbour and Xbase++ names (default: the one a `names` section of the `.kvp` gives, then its service, then its base name) |
+
+Tuplesets, and lists of anything but `text`, `int32` and records, are not
+supported yet by `-hb` and `-xpp`: what has one is not written, and the command
+fails naming it after writing the rest.
 
 A file whose content would not change is not rewritten, so builds that
 look at timestamps stay quiet.
@@ -70,11 +76,10 @@ record event = 100
 - Names are lowercase (`[a-z][a-z0-9_]*`); commands and records share names
   and numbers; keys are 1..65535 (0 is the error text) and unique in their
   block. `pack` and `unpack` are reserved field names; C keywords are
-  refused when generating C, and so are in Harbour the field and command
-  names a class cannot take: `new`, `init`, `encode`, `decode`, `error`, `self`,
-  `super`, `classname` and the like for both, and `handler`, `dispatch`,
-  `transport` and `cerror` for a command, which are the multiplexer's and the
-  client's own.
+  refused when generating C, and so are in Harbour and Xbase++ the names a
+  class cannot take: `new`, `init`, `self`, `super`, `classname` and the like,
+  the members of the parents (`n_command`, `nerror`, `get_message`...) and the
+  words of each language.
 - `service name` and `include "file.kvp"` stand outside the blocks:
 
   ```
@@ -90,8 +95,8 @@ record event = 100
 
   `service` names the service a file declares: its commands, one or more,
   grouped under a name. The name does not travel in the messages; it is what
-  the generated names start from (the Go package, the prefix of the C and
-  Harbour names) instead of the file name. `include` reads another file,
+  the generated names start from (the Go package, the prefix of the C,
+  Harbour and Xbase++ names) instead of the file name. `include` reads another file,
   its path relative to the file that includes it, into the same declaration:
   it is one namespace, so no name or number repeats across the files, and a
   type may be declared in any of them, in any order. A file is read once,
@@ -113,7 +118,7 @@ record event = 100
       reply    *      = res_sqlbk_*
   ```
 
-  The header is `names [lang [side]]`: `lang` is `go`, `c`, `harbour` or `*`,
+  The header is `names [lang [side]]`: `lang` is `go`, `c`, `harbour`, `xbase` or `*`,
   `side` is `server`, `client` or `*`, and what is not written is any. The
   most specific section wins. Inside, each line is what is named, `=`, its
   name:
@@ -124,14 +129,14 @@ record event = 100
   | `reply <cmd> = name` | the type of its reply |
   | `record <rec> = name` | the type of a record |
   | `package = name` | the Go package (a `go` section) |
-  | `prefix = name` | what precedes a C or Harbour type that has no name of its own |
+  | `prefix = name` | what precedes a C, Harbour or Xbase++ type that has no name of its own |
   | `service = name` | the service itself on one side: in a `server` section the multiplexer, in a `client` section the client |
 
   `*` instead of a command or a record names them all, and stands in the
   name for each one's own (`command * = call_sqlbk_*` gives
   `call_sqlbk_query`); a line for the block itself wins over it. Names are
   written in lowercase with `_` and each generator turns them into its own
-  convention (`sqlbk_query` is `SqlbkQuery` in Go and Harbour). A type name is
+  convention (`sqlbk_query` is `SqlbkQuery` in Go). A type name is
   the whole name: no prefix is added to it, and its functions follow it
   (`sqlbk_query_encode`). The constants of numbers and keys keep the prefix
   and the declared names. A type is named per language, in a section with no
@@ -139,10 +144,8 @@ record event = 100
   The side is for `service`: `names go server` with `service = sqlbk_service`
   calls the Go multiplexer `SqlbkService` (and its handler interface
   `SqlbkServiceHandler`), `names c client` with `service = sqlbk` gives the
-  C client `sqlbk_client` and the calls `sqlbk_call_<command>`, and in Harbour
-  it is the name of the class. Without it they are `Server` and `Client` in
-  Go, and the prefix in C (`<prefix>_dispatch`, `<prefix>_client`) and Harbour
-  (`<Prefix>Server`, `<Prefix>Client`).
+  C client `sqlbk_client` and the calls `sqlbk_call_<command>`. Without it they are `Server` and `Client` in
+  Go, and the prefix in C (`<prefix>_dispatch`, `<prefix>_client`).
 - Fields are required unless `optional`; a `list` may be empty.
 - `nullable` lets a field arrive as a null instead of a value; without it a
   null is refused like any other wrong type. It does not go with `list`.
@@ -152,7 +155,7 @@ record event = 100
   | declared | written | when it does not arrive |
   |---|---|---|
   | (nothing) | always | the decode fails |
-  | `optional` | when it is not empty (zero, no bytes) | it reads empty |
+  | `optional` | when it is not empty (zero, no bytes); in Harbour and Xbase++, when it is not `NIL` | it reads empty; `NIL` in Harbour and Xbase++ |
   | `nullable` | always, as its value or as a null | the decode fails |
   | `optional nullable` | when it is not null | it reads null |
 
@@ -166,32 +169,33 @@ record event = 100
 ## Generate code
 
 ```
-kvpack gen -go api/api_kvp.go -pkg api -c client/api_kvp.h -hb hb/api_kvp.prg api.kvp
+kvpack gen -go api/api_kvp.go -pkg api -c client/api_kvp.h -hb hb -xpp xpp api.kvp
 ```
 
 In a Go project it fits a `//go:generate` line. Every generated file starts
 with `Code generated by kvpack ... DO NOT EDIT.`: change the `.kvp` and
 regenerate instead.
 
-The generated code applies the same rules in the three languages: a
+The generated code applies the same rules in every language: a
 required field missing, or present with another type, fails the decode
-(Go: an error naming it; C and Harbour: `KVP_E_MISSING`); a reply carrying
-key 0 is an error reply (Go: the error is its text; C and Harbour:
-`KVP_E_REPLY`); optional fields read as zero when absent and are not
-written when zero (a tupleset: when it has no fields); a field nobody set
-goes as its empty value, the same bytes in the three languages; an
+(Go: an error naming it; C: `KVP_E_MISSING`; Harbour and Xbase++: -10); a reply carrying
+key 0 is an error reply (Go: the error is its text; C:
+`KVP_E_REPLY`; Harbour and Xbase++: -11); optional fields read as zero when absent and are not
+written when zero (a tupleset: when it has no fields; in Harbour and Xbase++
+they are `NIL` when absent, and any other value is written); a field nobody set
+goes as its empty value, the same bytes in every language; an
 `optional nullable` field is not written when null
 and reads null when absent; unknown keys are ignored. Single fields are
-written first and lists after them, so the three produce the same bytes.
+written first and lists after them, so all of them produce the same bytes.
 
-A declaration with commands gives more than its types, in the same files:
+A declaration with commands gives more than its types in Go and C, in the same files:
 a **multiplexer** for the side that serves (it finds the command of a
 message, unpacks the request and calls the application's handler,
 `On<Command>`) and a **call per command** for the side that asks (it packs
 the request, hands it to whatever carries it and unpacks the reply).
 Neither has a transport in it. Next to the code goes the skeleton of the
-handler, to copy and fill: `<package>_handler-go.txt`,
-`<prefix>_handler-c.txt` and `<prefix>_handler-prg.txt`; it is written again
+handler, to copy and fill: `<package>_handler-go.txt` and
+`<prefix>_handler-c.txt`; it is written again
 on every run and is no part of the build.
 
 The C code is built on `kvp_arena.h` (with `dyn_buffer.h` under it), next

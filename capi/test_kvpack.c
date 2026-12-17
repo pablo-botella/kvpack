@@ -17,23 +17,25 @@ static int failures;
 /* The canonical message: command 7, int32 -2, int64 1234567890123,
  * ts 1700000000, text "héllo" (UTF-8), bin 00 ff 10, under keys 1..5. */
 static const uint8_t canonical[] = {
-    0x4b, 0x56, 0x50, 0x01, 0x07, 0x00, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0x45, 0x00, 0x00, 0x00,
-    0xa1, 0x23, 0x31, 0x48, 0x01, 0x00, 0x01, 0x00, 0x04, 0x00, 0x00, 0x00, 0xfe, 0xff, 0xff, 0xff,
-    0x02, 0x00, 0x02, 0x00, 0x08, 0x00, 0x00, 0x00, 0xcb, 0x04, 0xfb, 0x71, 0x1f, 0x01, 0x00, 0x00,
-    0x03, 0x00, 0x03, 0x00, 0x08, 0x00, 0x00, 0x00, 0x00, 0xf1, 0x53, 0x65, 0x00, 0x00, 0x00, 0x00,
-    0x04, 0x00, 0x04, 0x00, 0x06, 0x00, 0x00, 0x00, 0x68, 0xc3, 0xa9, 0x6c, 0x6c, 0x6f, 0x05, 0x00,
-    0x05, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0xff, 0x10
+    0x4b, 0x56, 0x50, 0x02, 0x07, 0x00, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0x50, 0x00, 0x00, 0x00,
+    0x79, 0xef, 0x4d, 0x43, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x04, 0x00, 0x00, 0x00,
+    0xfe, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x02, 0x00, 0x08, 0x00, 0x00, 0x00,
+    0xcb, 0x04, 0xfb, 0x71, 0x1f, 0x01, 0x00, 0x00, 0x03, 0x00, 0x03, 0x00, 0x08, 0x00, 0x00, 0x00,
+    0x00, 0xf1, 0x53, 0x65, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x04, 0x00, 0x06, 0x00, 0x00, 0x00,
+    0x68, 0xc3, 0xa9, 0x6c, 0x6c, 0x6f, 0x00, 0x00, 0x05, 0x00, 0x05, 0x00, 0x03, 0x00, 0x00, 0x00,
+    0x00, 0xff, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00
 };
 
 /* The second canonical message, the later types: command 8, bool true,
  * bool false, float64 1.5, ds "20261111", null ds (8 spaces), under keys 1..5. */
 static const uint8_t canonical2[] = {
-    0x4b, 0x56, 0x50, 0x01, 0x08, 0x00, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0x42, 0x00, 0x00, 0x00,
-    0x90, 0x00, 0xfc, 0x76, 0x01, 0x00, 0x07, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x02, 0x00, 0x07,
-    0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x03, 0x00, 0x08, 0x00, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0xf8, 0x3f, 0x04, 0x00, 0x09, 0x00, 0x08, 0x00, 0x00, 0x00, 0x32, 0x30,
-    0x32, 0x36, 0x31, 0x31, 0x31, 0x31, 0x05, 0x00, 0x09, 0x00, 0x08, 0x00, 0x00, 0x00, 0x20, 0x20,
-    0x20, 0x20, 0x20, 0x20, 0x20, 0x20
+    0x4b, 0x56, 0x50, 0x02, 0x08, 0x00, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0x50, 0x00, 0x00, 0x00,
+    0x4e, 0x31, 0x87, 0xf1, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x07, 0x00, 0x01, 0x00, 0x00, 0x00,
+    0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x07, 0x00, 0x01, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x00, 0x08, 0x00, 0x08, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf8, 0x3f, 0x04, 0x00, 0x09, 0x00, 0x08, 0x00, 0x00, 0x00,
+    0x32, 0x30, 0x32, 0x36, 0x31, 0x31, 0x31, 0x31, 0x05, 0x00, 0x09, 0x00, 0x08, 0x00, 0x00, 0x00,
+    0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20
 };
 
 static void reseal(uint8_t *b, size_t len);
@@ -68,18 +70,18 @@ static void test_canonical2(void)
 
     /* a bool other than 0/1 is refused */
     memcpy(b, canonical2, sizeof b);
-    b[28] = 2;
+    b[32] = 2;
     reseal(b, sizeof b);
     CHECK(kvp_parse(b, sizeof b, &m) == KVP_E_FORMAT);
 
     /* like SToD, a ds that is no real day reads as the null date: the value
-     * of key 4 lies at 62..69 */
+     * of key 4 lies at 80..87 */
     {
         static const char *const bad[] = { "20260230", "20261311", "00000000", "2026111x", "2026    ", NULL };
         const char *const *s;
         for (s = bad; *s; s++) {
             memcpy(b, canonical2, sizeof b);
-            memcpy(b + 62, *s, 8);
+            memcpy(b + 80, *s, 8);
             reseal(b, sizeof b);
             ds = -1;
             CHECK(kvp_parse(b, sizeof b, &m) == KVP_OK);
@@ -108,9 +110,10 @@ static void test_canonical2(void)
 /* The third canonical message, the null type: command 9, int32 7, null,
  * an empty text, under keys 1..3. */
 static const uint8_t canonical3[] = {
-    0x4b, 0x56, 0x50, 0x01, 0x09, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x1c, 0x00, 0x00, 0x00,
-    0xa2, 0xae, 0x13, 0xae, 0x01, 0x00, 0x01, 0x00, 0x04, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00, 0x00,
-    0x02, 0x00, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00
+    0x4b, 0x56, 0x50, 0x02, 0x09, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0x00,
+    0x01, 0xca, 0xf6, 0xa3, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x04, 0x00, 0x00, 0x00,
+    0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x03, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00
 };
 
 static void test_canonical3(void)
@@ -141,10 +144,10 @@ static void test_canonical3(void)
     CHECK(kvp_get_utf8(&m, 3, &t) == KVP_OK && t.len == 0);
     CHECK(strcmp(kvp_type_str(KVP_NULL), "null") == 0);
 
-    /* a null carries no value: the size of key 2 lies at 36; the byte it
-     * claims is taken from the next item, so nitems drops to 2 */
+    /* a null carries no value: the size of key 2 lies at 44; the bytes it
+     * claims are the header of the next item, so nitems drops to 2 */
     memcpy(b, canonical3, sizeof b);
-    b[36] = 8;
+    b[44] = 8;
     b[8] = 2;
     reseal(b, sizeof b);
     CHECK(kvp_parse(b, sizeof b, &m) == KVP_E_FORMAT);
@@ -157,17 +160,21 @@ static void test_canonical3(void)
  * tuples: 1, "Ana", 1980-01-15 and 2, "Luis", null. Under key 2 a
  * definition (n int64) with no tuples. */
 static const uint8_t canonical4[] = {
-    0x4b, 0x56, 0x50, 0x01, 0x0a, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x9c, 0x00, 0x00, 0x00,
-    0xf1, 0x58, 0xc3, 0x5d, 0x01, 0x00, 0x0b, 0x00, 0x32, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00,
-    0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x69, 0x64, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x04, 0x00,
-    0x00, 0x00, 0x6e, 0x61, 0x6d, 0x65, 0x06, 0x00, 0x00, 0x00, 0x6c, 0x65, 0x6e, 0x3d, 0x34, 0x30,
-    0x09, 0x00, 0x04, 0x00, 0x00, 0x00, 0x62, 0x6f, 0x72, 0x6e, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00,
-    0x0c, 0x00, 0x21, 0x00, 0x00, 0x00, 0x01, 0x00, 0x04, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
-    0x04, 0x00, 0x03, 0x00, 0x00, 0x00, 0x41, 0x6e, 0x61, 0x09, 0x00, 0x08, 0x00, 0x00, 0x00, 0x31,
-    0x39, 0x38, 0x30, 0x30, 0x31, 0x31, 0x35, 0x01, 0x00, 0x0c, 0x00, 0x1a, 0x00, 0x00, 0x00, 0x01,
-    0x00, 0x04, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x04, 0x00, 0x04, 0x00, 0x00, 0x00, 0x4c,
-    0x75, 0x69, 0x73, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x0b, 0x00, 0x0f, 0x00, 0x00,
-    0x00, 0x01, 0x00, 0x00, 0x00, 0x02, 0x00, 0x01, 0x00, 0x00, 0x00, 0x6e, 0x00, 0x00, 0x00, 0x00
+    0x4b, 0x56, 0x50, 0x02, 0x0a, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0xd0, 0x00, 0x00, 0x00,
+    0xf6, 0xa0, 0xc6, 0x1f, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x0b, 0x00, 0x40, 0x00, 0x00, 0x00,
+    0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x69, 0x64, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x04, 0x00, 0x06, 0x00, 0x00, 0x00,
+    0x6e, 0x61, 0x6d, 0x65, 0x00, 0x00, 0x00, 0x00, 0x6c, 0x65, 0x6e, 0x3d, 0x34, 0x30, 0x00, 0x00,
+    0x09, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x62, 0x6f, 0x72, 0x6e, 0x00, 0x00, 0x00, 0x00,
+    0x01, 0x00, 0x0c, 0x00, 0x30, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x04, 0x00, 0x00, 0x00,
+    0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x04, 0x00, 0x03, 0x00, 0x00, 0x00,
+    0x41, 0x6e, 0x61, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x00, 0x09, 0x00, 0x08, 0x00, 0x00, 0x00,
+    0x31, 0x39, 0x38, 0x30, 0x30, 0x31, 0x31, 0x35, 0x01, 0x00, 0x0c, 0x00, 0x28, 0x00, 0x00, 0x00,
+    0x01, 0x00, 0x01, 0x00, 0x04, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x02, 0x00, 0x04, 0x00, 0x04, 0x00, 0x00, 0x00, 0x4c, 0x75, 0x69, 0x73, 0x00, 0x00, 0x00, 0x00,
+    0x03, 0x00, 0x0a, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x0b, 0x00, 0x18, 0x00, 0x00, 0x00,
+    0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x6e, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
 };
 
 static int utf8_is(const kvp_utf8 *t, const char *s)
@@ -252,13 +259,13 @@ static void test_canonical4(void)
 /* put_def and put_row write, raw, a definition (n int32, s text) and one
  * tuple of it (1, "a"): the order tests below place them at will. */
 static const uint8_t raw_def[] = {
-    0x02, 0x00, 0x00, 0x00,
-    0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 'n', 0x00, 0x00, 0x00, 0x00,
-    0x04, 0x00, 0x01, 0x00, 0x00, 0x00, 's', 0x00, 0x00, 0x00, 0x00
+    0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 'n', 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x04, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 's', 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
 };
 static const uint8_t raw_row[] = {
-    0x01, 0x00, 0x04, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
-    0x04, 0x00, 0x01, 0x00, 0x00, 0x00, 'a'
+    0x01, 0x00, 0x01, 0x00, 0x04, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x02, 0x00, 0x04, 0x00, 0x01, 0x00, 0x00, 0x00, 'a', 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
 };
 
 static int parses(kvp_writer *w)
@@ -270,9 +277,34 @@ static int parses(kvp_writer *w)
     return kvp_parse(w->buf, len, &m);
 }
 
+/* bad_row says how a message with raw_def and raw_row, changed at one
+ * byte, parses; bad_def the same with the change in the definition. */
+static int bad_row(size_t at, uint8_t v)
+{
+    uint8_t buf[256], r[sizeof raw_row];
+    kvp_writer w;
+    memcpy(r, raw_row, sizeof r);
+    r[at] = v;
+    kvp_begin(&w, buf, sizeof buf, 1);
+    kvp_add(&w, 1, KVP_TUPLEDEF, raw_def, sizeof raw_def);
+    kvp_add(&w, 1, KVP_TUPLE, r, sizeof r);
+    return parses(&w);
+}
+
+static int bad_def(size_t at, uint8_t v)
+{
+    uint8_t buf[256], d[sizeof raw_def];
+    kvp_writer w;
+    memcpy(d, raw_def, sizeof d);
+    d[at] = v;
+    kvp_begin(&w, buf, sizeof buf, 1);
+    kvp_add(&w, 1, KVP_TUPLEDEF, d, sizeof d);
+    return parses(&w);
+}
+
 static void test_tuple_order(void)
 {
-    uint8_t buf[256], d[sizeof raw_def + 1];
+    uint8_t buf[512], d[sizeof raw_def + 1];
     kvp_writer w, def, row;
     int32_t one = 1;
 
@@ -309,32 +341,27 @@ static void test_tuple_order(void)
 
     kvp_begin(&w, buf, sizeof buf, 1);                          /* one field short */
     kvp_add(&w, 1, KVP_TUPLEDEF, raw_def, sizeof raw_def);
-    kvp_add(&w, 1, KVP_TUPLE, raw_row, 10);
+    kvp_add(&w, 1, KVP_TUPLE, raw_row, 16);
     CHECK(parses(&w) == KVP_E_FORMAT);
 
-    kvp_begin(&w, buf, sizeof buf, 1);                          /* an int32 field of 3 bytes */
-    kvp_add(&w, 1, KVP_TUPLEDEF, raw_def, sizeof raw_def);
-    kvp_add(&w, 1, KVP_TUPLE, "\x01\x00\x03\x00\x00\x00\x01\x00\x00\x04\x00\x00\x00\x00\x00", 15);
-    CHECK(parses(&w) == KVP_E_FORMAT);
-
-    kvp_begin(&w, buf, sizeof buf, 1);                          /* a field size past the end */
-    kvp_add(&w, 1, KVP_TUPLEDEF, raw_def, sizeof raw_def);
-    kvp_add(&w, 1, KVP_TUPLE, "\x01\x00\x04\x00\x00\x00\x01\x00\x00\x00\x04\x00\x09\x00\x00\x00" "a", 17);
-    CHECK(parses(&w) == KVP_E_FORMAT);
-
-    kvp_begin(&w, buf, sizeof buf, 1);                          /* a field of another type than declared */
-    kvp_add(&w, 1, KVP_TUPLEDEF, raw_def, sizeof raw_def);
-    kvp_add(&w, 1, KVP_TUPLE, "\x04\x00\x04\x00\x00\x00\x01\x00\x00\x00\x04\x00\x01\x00\x00\x00" "a", 17);
-    CHECK(parses(&w) == KVP_E_FORMAT);
-
-    kvp_begin(&w, buf, sizeof buf, 1);                          /* a null that carries a value */
-    kvp_add(&w, 1, KVP_TUPLEDEF, raw_def, sizeof raw_def);
-    kvp_add(&w, 1, KVP_TUPLE, "\x0a\x00\x01\x00\x00\x00\x00\x04\x00\x01\x00\x00\x00" "a", 14);
-    CHECK(parses(&w) == KVP_E_FORMAT);
+    CHECK(bad_row(0, 1) == KVP_OK);                             /* the bytes as they are */
+    CHECK(bad_row(4, 3) == KVP_E_FORMAT);                       /* an int32 field of 3 bytes */
+    CHECK(bad_row(20, 9) == KVP_E_FORMAT);                      /* a field size past the end */
+    CHECK(bad_row(2, KVP_TEXT) == KVP_E_FORMAT);                /* a field of another type than declared */
+    CHECK(bad_row(2, KVP_NULL) == KVP_E_FORMAT);                /* a null that carries a value */
+    CHECK(bad_row(0, 2) == KVP_E_FORMAT);                       /* a key that is not the position */
+    CHECK(bad_row(16, 1) == KVP_E_FORMAT);
+    CHECK(bad_row(12, 1) == KVP_E_FORMAT);                      /* padding that is not zeros */
+    CHECK(bad_row(sizeof raw_row - 1, 1) == KVP_E_FORMAT);
+    CHECK(bad_def(0, 2) == KVP_OK);
+    CHECK(bad_def(4, 1) == KVP_E_FORMAT);                       /* reserved */
+    CHECK(bad_def(0, 3) == KVP_E_FORMAT);                       /* more fields than there are */
+    CHECK(bad_def(12, 1) == KVP_E_FORMAT);                      /* a meta that is not there */
+    CHECK(bad_def(17, 1) == KVP_E_FORMAT);                      /* the padding of a name */
 
     kvp_begin(&w, buf, sizeof buf, 1);                          /* a null in each field is fine */
     kvp_add(&w, 1, KVP_TUPLEDEF, raw_def, sizeof raw_def);
-    kvp_add(&w, 1, KVP_TUPLE, "\x0a\x00\x00\x00\x00\x00\x0a\x00\x00\x00\x00\x00", 12);
+    kvp_add(&w, 1, KVP_TUPLE, "\x01\x00\x0a\x00\x00\x00\x00\x00\x02\x00\x0a\x00\x00\x00\x00\x00", 16);
     CHECK(parses(&w) == KVP_OK);
 
     kvp_begin(&w, buf, sizeof buf, 1);                          /* a definition cut short */
@@ -348,13 +375,13 @@ static void test_tuple_order(void)
     CHECK(parses(&w) == KVP_E_FORMAT);
 
     memcpy(d, raw_def, sizeof raw_def);                         /* a repeated name */
-    d[21] = 'n';
+    d[32] = 'n';
     kvp_begin(&w, buf, sizeof buf, 1);
     kvp_add(&w, 1, KVP_TUPLEDEF, d, sizeof raw_def);
     CHECK(parses(&w) == KVP_E_FORMAT);
 
     memcpy(d, raw_def, sizeof raw_def);                         /* null as a field type */
-    d[15] = KVP_NULL;
+    d[24] = KVP_NULL;
     kvp_begin(&w, buf, sizeof buf, 1);
     kvp_add(&w, 1, KVP_TUPLEDEF, d, sizeof raw_def);
     CHECK(parses(&w) == KVP_E_FORMAT);
@@ -421,7 +448,7 @@ static void test_tuple_order(void)
 #undef OPEN_DEF
 
     /* a small buffer fails as any other add */
-    kvp_begin(&w, buf, 40, 1);
+    kvp_begin(&w, buf, 56, 1);
     kvp_begin_tupledef(&w, 1, &def);
     CHECK(kvp_tupledef_add(&def, KVP_TEXT, "a_long_field_name", NULL, 0) == KVP_E_FULL);
     CHECK(kvp_end_tupledef(&w, &def) == KVP_E_FULL);
@@ -442,7 +469,7 @@ static void test_write_canonical(void)
     CHECK(kvp_end(&w, &len) == KVP_OK);
     CHECK(len == sizeof canonical);
     CHECK(memcmp(buf, canonical, sizeof canonical) == 0);
-    CHECK(kvp_room(5, 4 + 8 + 8 + 6 + 3) == sizeof canonical);
+    CHECK(kvp_room(5, 4 + 8 + 8 + 6 + 3) >= sizeof canonical);
 }
 
 static void test_read_canonical(void)
@@ -457,7 +484,7 @@ static void test_read_canonical(void)
     int n = 0, rc;
 
     CHECK(kvp_parse(canonical, sizeof canonical, &m) == KVP_OK);
-    CHECK(m.command == 7 && m.nitems == 5 && m.size == 69 && m.crc32 == 0x483123a1u);
+    CHECK(m.command == 7 && m.nitems == 5 && m.size == 80 && m.crc32 == 0x434def79u);
     CHECK(m.len == sizeof canonical);
 
     CHECK(kvp_get_int32(&m, 1, &i32) == KVP_OK && i32 == -2);
@@ -480,7 +507,7 @@ static void test_read_canonical(void)
     CHECK(rc == KVP_E_NOT_FOUND && n == 5);
 
     /* header only */
-    CHECK(kvp_header(canonical, KVP_HEADER_SIZE, &m) == KVP_OK && m.size == 69);
+    CHECK(kvp_header(canonical, KVP_HEADER_SIZE, &m) == KVP_OK && m.size == 80);
     CHECK(kvp_header(canonical, 10, &m) == KVP_E_TRUNCATED);
 }
 
@@ -522,7 +549,7 @@ static void test_lists_and_nested(void)
 
     /* a corrupt nested message makes the parent unparsable */
     CHECK(kvp_begin(&w, buf, sizeof buf, 5) == KVP_OK);
-    CHECK(kvp_add(&w, 1, KVP_MSG, "KVP\x01junk", 8) == KVP_OK);
+    CHECK(kvp_add(&w, 1, KVP_MSG, "KVP\x02junk", 8) == KVP_OK);
     CHECK(kvp_end(&w, &len) == KVP_OK);
     CHECK(kvp_parse(buf, len, &m) == KVP_E_FORMAT);
 
@@ -542,13 +569,13 @@ static void test_lists_and_nested(void)
 
 static void test_writer_limits(void)
 {
-    uint8_t buf[40];
+    uint8_t buf[48];
     kvp_writer w;
     size_t len;
     CHECK(kvp_begin(&w, buf, 10, 1) == KVP_E_FULL);
     CHECK(kvp_begin(&w, NULL, 100, 1) == KVP_E_ARGUMENT);
     CHECK(kvp_begin(&w, buf, sizeof buf, 1) == KVP_OK);
-    CHECK(kvp_add_text(&w, 1, "0123456789ab") == KVP_OK);     /* 20 + 8 + 12 = 40 */
+    CHECK(kvp_add_text(&w, 1, "0123456789ab") == KVP_OK);     /* 24 + 8 + 12 + 4 = 48 */
     CHECK(kvp_add_int32(&w, 2, 1) == KVP_E_FULL);
     CHECK(kvp_add_int32(&w, 3, 1) == KVP_E_FULL);              /* stays failed */
     CHECK(kvp_end(&w, &len) == KVP_E_FULL);
@@ -578,7 +605,7 @@ static void test_reader_rejects(void)
     CHECK(kvp_parse(b, sizeof canonical, &m) == KVP_E_MAGIC);
 
     memcpy(b, canonical, sizeof canonical);
-    b[3] = 2;
+    b[3] = 1;
     CHECK(kvp_parse(b, sizeof canonical, &m) == KVP_E_VERSION);
 
     CHECK(kvp_parse(canonical, 10, &m) == KVP_E_TRUNCATED);
@@ -602,19 +629,37 @@ static void test_reader_rejects(void)
     CHECK(kvp_parse(b, sizeof canonical, &m) == KVP_E_FORMAT);
 
     memcpy(b, canonical, sizeof canonical);
-    b[24] = 3;                                  /* int32 with size 3 */
+    b[28] = 3;                                  /* int32 with size 3 */
     reseal(b, sizeof canonical);
     CHECK(kvp_parse(b, sizeof canonical, &m) == KVP_E_FORMAT);
 
     memcpy(b, canonical, sizeof canonical);
-    b[22] = 99;                                 /* unknown type */
+    b[26] = 99;                                 /* unknown type */
     reseal(b, sizeof canonical);
     CHECK(kvp_parse(b, sizeof canonical, &m) == KVP_E_FORMAT);
 
     memcpy(b, canonical, sizeof canonical);
-    b[sizeof canonical - 7] = 200;              /* last item's size past the end */
+    b[92] = 200;                                /* last item's size past the end */
     reseal(b, sizeof canonical);
     CHECK(kvp_parse(b, sizeof canonical, &m) == KVP_E_FORMAT);
+
+    memcpy(b, canonical, sizeof canonical);
+    b[92] = b[93] = b[94] = b[95] = 0xff;       /* the largest size there is, whose padding would wrap */
+    reseal(b, sizeof canonical);
+    CHECK(kvp_parse(b, sizeof canonical, &m) == KVP_E_FORMAT);
+
+    memcpy(b, canonical, sizeof canonical);
+    b[36] = 1;                                  /* padding that is not zeros */
+    reseal(b, sizeof canonical);
+    CHECK(kvp_parse(b, sizeof canonical, &m) == KVP_E_FORMAT);
+
+    memcpy(b, canonical, sizeof canonical);
+    b[20] = 1;                                  /* reserved */
+    CHECK(kvp_header(b, KVP_HEADER_SIZE, &m) == KVP_E_FORMAT);
+
+    memcpy(b, canonical, sizeof canonical);
+    b[12]--;                                    /* a size that is not a multiple of 8 */
+    CHECK(kvp_header(b, KVP_HEADER_SIZE, &m) == KVP_E_FORMAT);
 
     CHECK(kvp_parse(NULL, 0, &m) == KVP_E_ARGUMENT);
     CHECK(strcmp(kvp_error_str(KVP_E_CRC), "crc32 mismatch") == 0);
@@ -622,8 +667,82 @@ static void test_reader_rejects(void)
     CHECK(strcmp(kvp_type_str(KVP_MSG), "msg") == 0);
 }
 
+/* nest writes into b a message of levels messages one inside another, by
+ * hand, and gives its length. */
+static size_t nest(uint8_t *b, int levels)
+{
+    size_t len = KVP_HEADER_SIZE + (size_t)(levels - 1) * (KVP_ITEM_SIZE + KVP_HEADER_SIZE), at;
+    int i;
+    memset(b, 0, len);
+    for (i = levels - 1; i >= 0; i--) {
+        uint8_t *p;
+        uint32_t size;
+        at = (size_t)i * (KVP_ITEM_SIZE + KVP_HEADER_SIZE);
+        p = b + at;
+        size = (uint32_t)(len - at - KVP_HEADER_SIZE);
+        memcpy(p, "KVP\x02\x01", 5);
+        p[12] = (uint8_t)size; p[13] = (uint8_t)(size >> 8);
+        if (size) {
+            p[8] = 1;
+            p[24] = 1;
+            p[26] = KVP_MSG;
+            size -= KVP_ITEM_SIZE;
+            p[28] = (uint8_t)size; p[29] = (uint8_t)(size >> 8);
+        }
+        reseal(p, len - at);
+    }
+    return len;
+}
+
+/* KVP_MAX_DEPTH messages one inside another are read and written, one more
+ * is neither. */
+static void test_max_depth(void)
+{
+    static uint8_t b[(KVP_MAX_DEPTH + 1) * 32], buf[sizeof b + 256];
+    static kvp_writer w[KVP_MAX_DEPTH + 1];
+    kvp_writer def, row;
+    kvp_message m;
+    size_t len, n = 0;
+    int i;
+
+    CHECK(kvp_parse(b, nest(b, KVP_MAX_DEPTH), &m) == KVP_OK);
+    CHECK(kvp_parse(b, nest(b, KVP_MAX_DEPTH + 1), &m) == KVP_E_FORMAT);
+
+    kvp_begin(&w[0], buf, sizeof buf, 1);                       /* in place */
+    for (i = 1; i < KVP_MAX_DEPTH; i++)
+        CHECK(kvp_begin_msg(&w[i - 1], 1, &w[i], 1) == KVP_OK);
+    CHECK(kvp_begin_msg(&w[i - 1], 1, &w[i], 1) == KVP_E_FORMAT);
+    kvp_begin(&w[0], buf, sizeof buf, 1);
+    for (i = 1; i < KVP_MAX_DEPTH; i++)
+        kvp_begin_msg(&w[i - 1], 1, &w[i], 1);
+    for (i = KVP_MAX_DEPTH - 1; i > 0; i--)
+        CHECK(kvp_end_msg(&w[i - 1], &w[i]) == KVP_OK);
+    CHECK(kvp_end(&w[0], &n) == KVP_OK && n == nest(b, KVP_MAX_DEPTH) && memcmp(buf, b, n) == 0);
+
+    len = nest(b, KVP_MAX_DEPTH - 1);                           /* already built */
+    kvp_begin(&w[0], buf, sizeof buf, 1);
+    CHECK(kvp_add_msg(&w[0], 1, b, len) == KVP_OK);
+    CHECK(kvp_end(&w[0], &n) == KVP_OK && kvp_parse(buf, n, &m) == KVP_OK);
+    len = nest(b, KVP_MAX_DEPTH);
+    kvp_begin(&w[0], buf, sizeof buf, 1);
+    CHECK(kvp_add_msg(&w[0], 1, b, len) == KVP_E_FORMAT);
+
+    for (i = 0; i < 2; i++) {                                   /* in a tuple, which adds no level */
+        len = nest(b, KVP_MAX_DEPTH - 1 + i);
+        kvp_begin(&w[0], buf, sizeof buf, 1);
+        kvp_begin_tupledef(&w[0], 1, &def);
+        kvp_tupledef_add(&def, KVP_MSG, "m", NULL, 0);
+        kvp_end_tupledef(&w[0], &def);
+        kvp_begin_tuple(&w[0], 1, &row);
+        CHECK(kvp_tuple_msg(&row, b, len) == (i ? KVP_E_FORMAT : KVP_OK));
+        kvp_end_tuple(&w[0], &row);
+        CHECK(parses(&w[0]) == (i ? -100 : KVP_OK));
+    }
+}
+
 int main(void)
 {
+    test_max_depth();
     test_write_canonical();
     test_read_canonical();
     test_lists_and_nested();

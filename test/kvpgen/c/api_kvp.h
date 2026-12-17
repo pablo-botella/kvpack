@@ -65,7 +65,10 @@
  *
  * It verifies the message, decodes the request into the message of its
  * command and calls the handler; that is all it does. What is replied, and
- * how it reaches the caller, is the handler's. It calls nobody and returns
+ * how it reaches the caller, is the handler's. The command of the message is
+ * the number of the command alone: who serves several services tells them
+ * apart by the id in the high 16 bits (X_SERVICE_ID, kvp_service) and takes
+ * it out (kvp_set_service with 0) before calling. It calls nobody and returns
  * the error of kvp_parse when the bytes are no message, KVP_E_NOT_FOUND when
  * the command is none of these or its function is NULL, and KVP_E_MISSING
  * when the request misses a required field.
@@ -73,8 +76,12 @@
  * The client side, with no transport in it either. A client is a function,
  * call(transport, io), and transport, its own pointer: the function sends
  * the request io holds and leaves the reply in io, returning 0, or anything
- * else when it could not. Per command:
+ * else when it could not. X_client_init fills a client with them and with
+ * the id of the service its calls carry, X_SERVICE_ID; set its service
+ * member after it when the server has the service under another id. Per
+ * command:
  *
+ *   X_client_init(&client, call, transport)
  *   X_call_<command>(&client, &req, &a, &io, &reply)
  *
  * encodes req (its variable data in the arena a) into io, calls, and decodes
@@ -102,6 +109,10 @@ extern "C" {
 #define API_REC_PERSON 101u
 #define API_CMD_QUERY 3u
 #define API_CMD_EVERY 4u
+
+/* The id of service api: the high 16 bits of the command of each of its calls on
+ * the wire, the low 16 being the number of the command. */
+#define API_SERVICE_ID 0x0000u
 
 /* Keys of command login. */
 #define API_LOGIN_USER 1
@@ -449,12 +460,16 @@ typedef struct {
 int api_dispatch(const api_handler *h, void *app, const kvp_buffer *b, void *ctx);
 
 /* A client: what carries its calls. call sends the request io holds and
- * leaves the reply in io; it returns 0, or anything else when it failed. */
+ * leaves the reply in io; it returns 0, or anything else when it failed.
+ * service is the id of the service its calls carry, in the high 16 bits of
+ * their command. api_client_init fills the three: service with API_SERVICE_ID. */
 typedef struct {
     int (*call)(void *transport, kvp_buffer *io);
     void *transport;
+    uint16_t service;
 } api_client;
 
+void api_client_init(api_client *c, int (*call)(void *transport, kvp_buffer *io), void *transport);
 int api_call_login(const api_client *c, const api_login *req, const kvp_buffer *a, kvp_buffer *io, api_login_reply *reply);
 int api_call_ping(const api_client *c, const api_heartbeat *req, const kvp_buffer *a, kvp_buffer *io);
 int api_call_query(const api_client *c, const api_query *req, const kvp_buffer *a, kvp_buffer *io, api_query_reply *reply);

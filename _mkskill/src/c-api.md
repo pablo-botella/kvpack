@@ -20,12 +20,15 @@ the Go package produces.
   through the `malloc` and `free` the application hands in, and over it
   messages as fixed structs whose variable data lives in that one block.
   The C code generated from a `.kvp` is built on them.
-- `kvpclass.prg` — Harbour classes over the wrapper: `KvpTupleSet` (the
-  fields and a two-dimensional array of tuples) and `KvpStruct`, the base
-  of the classes generated from a `.kvp`.
+- `kvpclass.prg` — Harbour classes over the wrapper: `TKvpWriter` and
+  `TKvpReader`, and `TKvpRequest` and `TKvpResponse`, the parents of the classes
+  generated from a `.kvp`. They are used as those of the same names in ot4xb.
 - `hbkvpack.c` / `kvpack.ch` — the Harbour wrapper over the C code:
   handles released by the garbage collector, `KvpGet` returning the value
   typed by the item (numeric, string or a nested handle).
+- Xbase++ uses nothing of `capi/`: it writes and reads through classes of
+  [ot4xb](https://github.com/pablo-botella/ot4xb), which carries its own
+  writer and reader in its DLL.
 - A test per language, all three pinning the **same canonical message**:
   `test_kvpack.c`, `test_hbkvpack.prg` and the Go test.
 

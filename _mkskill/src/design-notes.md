@@ -50,8 +50,9 @@ advance; the rows of a query have one that is only known when they come
 back. A tuple is that: a structure declared on the fly — a `tupledef` with
 the type, the name and a meta of each field — and then repeated, each
 `tuple` holding only values. The definition travels once — names and metas
-are not repeated — and each value of a row is an item without its key:
-type, size, value, 6 bytes of overhead. The type is said again in every
+are not repeated — and each value of a row is an item, its key the
+position of the field: 8 bytes of overhead, and one way to walk the
+message and the rows. The type is said again in every
 row so that null stays what it is everywhere else, a type, and not a
 reserved size or a bitmap bolted on for tuples. Every row is the same by
 construction: a decoder checks each one against its definition, type by
@@ -63,12 +64,18 @@ application wants to say about a column beyond its type. A tuple holds no
 tuples; a field that needs structure is a `msg`, or a `bin` the application
 reads its own way.
 
+**Why everything is aligned to 8 bytes.** A reader in assembler or in C takes
+an `int64` or a `float64` where it lies, with one instruction, and the next
+item is one addition away. The price is some zeros: an `int32` takes 16
+bytes instead of 12. They are checked, so that a message has only one way
+to be written.
+
 **Why `msg` as a type.** Lists of records (events, schedule rows) were the
 one shape key/value pairs alone could not carry. Nesting a whole message
 as a value gives records with their own command number as the record
 kind, lists by repeating the key, and validation for free: a decoder
 applies the same rules one level down. No depth limit is needed, since
-every level costs 20 bytes of the parent's size.
+every level costs 24 bytes of the parent's size.
 
 **Why key 0 is the error.** A reply either carries what was asked or says
 why not; making the error a message under a reserved key keeps the
@@ -101,12 +108,19 @@ multiplexer stops at calling the handler, and does not send the reply
 itself, for the same reason: how a reply travels, and whether it is one
 message, several or none, is for the handler and the context it was given.
 
-**Why a service has a name and no number.** The service is a way of
-grouping the commands of a declaration and of naming what is generated
-from it; it is not part of a message. Which call goes where when a server
-offers several is decided by whoever receives it, with what the transport
-knows (a path, a header, who is asking), and that is not the format's
-business. A number in the message would have made it so.
+**Why the id of a service is in the command.** A server that offers
+several services over one connection has to know which of them a call is
+for, and a socket has no path and no header to say it: the message is all
+there is. So the command of a call holds two numbers of 16 bits, the id of
+its service above and the number of the command below. The format did not
+change for it: the header still carries one `uint32`, and a reader that
+knows nothing of services reads the same messages. The split is a
+convention of the generated code, and it stays out of the multiplexer,
+which knows its commands by their number alone: whoever serves several
+services reads the id, takes it out and hands the message on. A service
+therefore does not know under which id it is offered, and the same one can
+be offered under two. A declaration with no id is service 0: its commands
+travel with their number alone.
 
 **What is deliberately out.** Transport (a message is bytes; `Read`/`WriteTo`
 work over any stream), schemas, compression, encryption

@@ -1,6 +1,7 @@
 // Package gen turns a parsed .kvp declaration into code: Go structs with
 // Pack/Unpack over the kvpack package, a C header and source over
-// kvp_arena.h, and Harbour classes over the hbkvpack wrapper. Every
+// kvp_arena.h, Harbour classes over the hbkvpack wrapper and Xbase++
+// classes over TKvpRequest and TKvpResponse of ot4xb. Every
 // generator applies the same rules: a required field missing (or of another
 // type) fails the decode, an optional field reads as zero when absent and
 // is not written when zero, a list is every item under its key, a nullable
@@ -134,3 +135,12 @@ func camel(s string) string {
 }
 
 var initialisms = map[string]bool{"ID": true, "URL": true, "UTC": true, "IP": true, "UUID": true, "HTTP": true}
+
+// serviceWhat says what the calls of a declaration are of: its service, or
+// the commands of its file when it declares none.
+func serviceWhat(f *schema.File) string {
+	if f.Service != "" {
+		return "service " + f.Service
+	}
+	return "the commands of " + baseName(f.Name)
+}

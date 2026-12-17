@@ -13,20 +13,30 @@
 //
 // # Format
 //
-//	HEADER (20 bytes, little-endian):
+//	HEADER (24 bytes, little-endian):
 //	  0   magic     "KVP" (3)
-//	  3   version   uint8   (1)
-//	  4   command   uint32  application command number
+//	  3   version   uint8   (2)
+//	  4   command   uint16  the number of the command inside its service
+//	  6   service   uint16  the id of the service, 0 for the one with no id
 //	  8   nitems    uint32  number of items in DATA
-//	  12  size      uint32  byte length of DATA
+//	  12  size      uint32  byte length of DATA, a multiple of 8
 //	  16  crc32     uint32  crc32 (IEEE) of DATA
+//	  20  reserved  uint32  0
 //	DATA (size bytes): nitems items, back to back:
 //	  key       uint16  application key; 0 is reserved for an error text
 //	  type      uint16  Int32 1, Int64 2, Time 3, Text 4, Bin 5, Msg 6,
 //	                    Bool 7, Float64 8, Date 9, Null 10,
 //	                    TupDef 11, Tup 12
-//	  size      uint32  byte length of value
+//	  size      uint32  byte length of value, padding not counted
 //	  value     size bytes
+//	  padding   zeros up to a multiple of 8
+//
+// Everything starts at a multiple of 8 bytes from the start of the message:
+// the header, every item and every value, those of nested messages too.
+// Command and service together are the 32-bit [Message.Command], the
+// service in the high 16 bits. A decoder refuses a message whose padding or
+// reserved bytes are not zeros, and one with more than [MaxDepth] messages
+// one inside another.
 //
 // Value encodings: Int32 is 4 bytes, Int64 and Time 8 bytes (Time is Unix
 // seconds, UTC, signed), Text is UTF-8 without a terminator, Bin is raw,
@@ -65,16 +75,41 @@ import (
 
 const (
 	// Version is the format version written in the header.
-	Version = 1
+	Version = 2
 	// HeaderSize is the fixed size of the message header.
-	HeaderSize = 20
+	HeaderSize = 24
 	// ItemSize is the fixed size of an item header (key, type, size).
 	ItemSize = 8
+	// Align is what every header and value of a message is aligned to.
+	Align = 8
+	// MaxDepth is how many messages may lie one inside another, the outer
+	// one counted.
+	MaxDepth = 64
 	// KeyError is the reserved key of an error reply (a Text item).
 	KeyError uint16 = 0
 )
 
 var magic = [3]byte{'K', 'V', 'P'}
+
+// pad rounds a size up to a multiple of Align: what a value of n bytes
+// takes in a message.
+func pad(n int) int { return (n + Align - 1) &^ (Align - 1) }
+
+// padded cuts a value of size bytes and its padding from the start of b;
+// ok is false when they do not fit or the padding is not zeros. n is what
+// both take.
+func padded(b []byte, size uint32) (v []byte, n int, ok bool) {
+	total := (uint64(size) + Align - 1) &^ (Align - 1)
+	if total > uint64(len(b)) {
+		return nil, 0, false
+	}
+	for _, c := range b[size:total] {
+		if c != 0 {
+			return nil, 0, false
+		}
+	}
+	return b[:size:size], int(total), true
+}
 
 // Type is the type tag of an item value.
 type Type uint16
@@ -351,7 +386,8 @@ func NewError(command uint32, text string) *Message {
 
 // Add appends an item as given. The value is kept by reference. It panics
 // when the size a type demands is not met, or the value is one a decoder
-// would refuse (a Bool other than 0/1), which is a programming error.
+// would refuse (a Bool other than 0/1, a Msg that would pass MaxDepth), which
+// is a programming error.
 func (m *Message) Add(key uint16, t Type, value []byte) *Message {
 	m.Items = append(m.Items, newItem(key, t, value))
 	return m
@@ -365,7 +401,35 @@ func newItem(key uint16, t Type, value []byte) Item {
 	if !t.validValue(value) {
 		panic(fmt.Sprintf("kvpack: invalid %s value % x", t, value))
 	}
+	if t == Msg && deeper(value, MaxDepth-1) {
+		panic(fmt.Sprintf("kvpack: more than %d messages one inside another", MaxDepth))
+	}
 	return Item{Key: key, Type: t, Value: value}
+}
+
+// deeper reports whether the message in b holds more than max messages one
+// inside another, itself counted. Items that are not well formed end the
+// walk: a decoder refuses them anyway.
+func deeper(b []byte, max int) bool {
+	if max < 1 {
+		return true
+	}
+	for p := HeaderSize; len(b)-p >= ItemSize; {
+		t, size := Type(binary.LittleEndian.Uint16(b[p+2:])), binary.LittleEndian.Uint32(b[p+4:])
+		p += ItemSize
+		if t == Tup {
+			continue // its fields are items too
+		}
+		value, n, ok := padded(b[p:], size)
+		if !ok {
+			return false
+		}
+		if t == Msg && deeper(value, max-1) {
+			return true
+		}
+		p += n
+	}
+	return false
 }
 
 // The value encodings shared by the items of a message and the fields of
@@ -525,16 +589,18 @@ func (m *Message) IsError() bool { _, ok := m.ErrorText(); return ok }
 // DataSize is the byte length of the data block.
 func (m *Message) DataSize() int { return itemsSize(m.Items) }
 
-// itemsSize is the byte length of items laid out back to back.
+// itemsSize is the byte length of items laid out back to back, padding
+// included.
 func itemsSize(items []Item) int {
 	n := 0
 	for i := range items {
-		n += ItemSize + len(items[i].Value)
+		n += ItemSize + pad(len(items[i].Value))
 	}
 	return n
 }
 
-// putItems lays items out back to back at the start of b.
+// putItems lays items out back to back at the start of b, whose bytes are
+// zeros: the padding is what it leaves unwritten.
 func putItems(b []byte, items []Item) {
 	p := 0
 	for i := range items {
@@ -543,7 +609,8 @@ func putItems(b []byte, items []Item) {
 		binary.LittleEndian.PutUint16(b[p+2:], uint16(it.Type))
 		binary.LittleEndian.PutUint32(b[p+4:], uint32(len(it.Value)))
 		p += ItemSize
-		p += copy(b[p:], it.Value)
+		copy(b[p:], it.Value)
+		p += pad(len(it.Value))
 	}
 }
 
@@ -575,12 +642,13 @@ func (m *Message) WriteTo(w io.Writer) (int64, error) {
 type Header struct {
 	Command uint32
 	Count   uint32 // number of items
-	Size    uint32 // byte length of the data block
+	Size    uint32 // byte length of the data block, a multiple of 8
 	CRC32   uint32 // crc32 of the data block
 }
 
-// DecodeHeader parses the first HeaderSize bytes of a message: magic and
-// version are checked, nothing else. It is the way to learn how many more
+// DecodeHeader parses the first HeaderSize bytes of a message: magic,
+// version, the reserved bytes (zeros) and that the size is a multiple of 8
+// are checked, nothing else. It is the way to learn how many more
 // bytes a stream holds (Header.Size) before reading them.
 func DecodeHeader(b []byte) (Header, error) {
 	if len(b) < HeaderSize {
@@ -592,19 +660,26 @@ func DecodeHeader(b []byte) (Header, error) {
 	if b[3] != Version {
 		return Header{}, ErrVersion
 	}
-	return Header{
+	h := Header{
 		Command: binary.LittleEndian.Uint32(b[4:]),
 		Count:   binary.LittleEndian.Uint32(b[8:]),
 		Size:    binary.LittleEndian.Uint32(b[12:]),
 		CRC32:   binary.LittleEndian.Uint32(b[16:]),
-	}, nil
+	}
+	if h.Size%Align != 0 || binary.LittleEndian.Uint32(b[20:]) != 0 {
+		return Header{}, ErrFormat
+	}
+	return h, nil
 }
 
 // Decode parses a whole message held in b: header, every item (walked and
 // checked against nitems, size and the fixed sizes of the types) and the
 // crc32. Item values alias b; copy what must outlive it. Trailing bytes
 // after the message are an error.
-func Decode(b []byte) (*Message, error) {
+func Decode(b []byte) (*Message, error) { return decode(b, 1) }
+
+// decode is Decode for a message that lies depth-1 messages inside another.
+func decode(b []byte, depth int) (*Message, error) {
 	h, err := DecodeHeader(b)
 	if err != nil {
 		return nil, err
@@ -619,7 +694,10 @@ func Decode(b []byte) (*Message, error) {
 	if crc32.ChecksumIEEE(data) != h.CRC32 {
 		return nil, ErrCRC
 	}
-	items, err := decodeItems(h.Count, data)
+	if depth > MaxDepth {
+		return nil, ErrFormat
+	}
+	items, err := decodeItems(h.Count, data, depth)
 	if err != nil {
 		return nil, err
 	}
@@ -629,7 +707,7 @@ func Decode(b []byte) (*Message, error) {
 // decodeItems walks count items that must fill data exactly: the data block
 // of a message, already verified by crc. It also holds the tuples to their
 // order: def is the definition the tuples now being walked belong to.
-func decodeItems(count uint32, data []byte) ([]Item, error) {
+func decodeItems(count uint32, data []byte, depth int) ([]Item, error) {
 	if uint64(count)*ItemSize > uint64(len(data)) {
 		return nil, ErrFormat
 	}
@@ -650,7 +728,8 @@ func decodeItems(count uint32, data []byte) ([]Item, error) {
 		}
 		size := binary.LittleEndian.Uint32(data[p+4:])
 		p += ItemSize
-		if uint64(size) > uint64(len(data)-p) {
+		value, n, ok := padded(data[p:], size)
+		if !ok {
 			return nil, ErrFormat
 		}
 		if !it.Type.valid() {
@@ -659,13 +738,13 @@ func decodeItems(count uint32, data []byte) ([]Item, error) {
 		if n := it.Type.fixedSize(); n >= 0 && int(size) != n {
 			return nil, ErrFormat
 		}
-		it.Value = data[p : p+int(size)]
+		it.Value = value
 		if !it.Type.validValue(it.Value) {
 			return nil, ErrFormat
 		}
-		p += int(size)
+		p += n
 		if it.Type == Msg {
-			if _, err := Decode(it.Value); err != nil {
+			if _, err := decode(it.Value, depth+1); err != nil {
 				return nil, fmt.Errorf("%w (nested message under key %d: %v)", ErrFormat, it.Key, err)
 			}
 		}
@@ -687,7 +766,7 @@ func decodeItems(count uint32, data []byte) ([]Item, error) {
 			if def == nil || defKey != it.Key {
 				return nil, fmt.Errorf("%w (tuple under key %d does not follow its definition)", ErrFormat, it.Key)
 			}
-			if _, err := def.DecodeRow(it.Value); err != nil {
+			if _, err := def.decodeRow(it.Value, depth); err != nil {
 				return nil, fmt.Errorf("%w (tuple under key %d does not fit its definition)", ErrFormat, it.Key)
 			}
 		default:

@@ -13,21 +13,22 @@ STATIC s_nFail := 0
 #xcommand CHECK <expr> => IF !( <expr> ) ; s_nFail++ ; ? "FAIL line", ProcLine(), <"expr"> ; ENDIF
 
 // command 7, int32 -2, int64 1234567890123, ts 1700000000, text "héllo", bin 00 ff 10, keys 1..5
-#define CANONICAL_HEX "4b565001070000000500000045000000a12331480100010004000000feffffff0200020008000000cb04fb711f010000030003000800000000f1536500000000040004000600000068c3a96c6c6f050005000300000000ff10"
+#define CANONICAL_HEX "4b56500207000000050000005000000079ef4d43000000000100010004000000feffffff000000000200020008000000cb04fb711f010000030003000800000000f1536500000000040004000600000068c3a96c6c6f0000050005000300000000ff100000000000"
 
 // command 8, bool true, bool false, float64 1.5, ds "20261111", null ds (8 spaces), keys 1..5
-#define CANONICAL2_HEX "4b5650010800000005000000420000009000fc760100070001000000010200070001000000000300080008000000000000000000f83f0400090008000000323032363131313105000900080000002020202020202020"
+#define CANONICAL2_HEX "4b5650020800000005000000500000004e3187f10000000001000700010000000100000000000000020007000100000000000000000000000300080008000000000000000000f83f0400090008000000323032363131313105000900080000002020202020202020"
 
 // command 9, int32 7, null, an empty text, keys 1..3
-#define CANONICAL3_HEX "4b56500109000000030000001c000000a2ae13ae01000100040000000700000002000a00000000000300040000000000"
+#define CANONICAL3_HEX "4b56500209000000030000002000000001caf6a3000000000100010004000000070000000000000002000a00000000000300040000000000"
 
 // command 10: under key 1 a definition (id int32, name text with meta "len=40", born ds) and the
 // tuples 1, "Ana", 1980-01-15 and 2, "Luis", null; under key 2 a definition (n int64) with no tuples
 #define CANONICAL4_HEX ;
-   "4b5650010a000000040000009c000000f158c35d01000b0032000000030000000100020000006964000000000400040000" + ;
-   "006e616d65060000006c656e3d3430090004000000626f726e0000000001000c0021000000010004000000010000000400" + ;
-   "03000000416e61090008000000313938303031313501000c001a000000010004000000020000000400040000004c756973" + ;
-   "0a000000000002000b000f000000010000000200010000006e00000000"
+   "4b5650020a00000004000000d0000000f6a0c61f0000000001000b00400000000300000000000000010002000000000069" + ;
+   "6400000000000004000400060000006e616d65000000006c656e3d343000000900040000000000626f726e000000000100" + ;
+   "0c0030000000010001000400000001000000000000000200040003000000416e6100000000000300090008000000313938" + ;
+   "303031313501000c00280000000100010004000000020000000000000002000400040000004c7569730000000003000a00" + ;
+   "0000000002000b0018000000010000000000000002000100000000006e00000000000000"
 
 PROCEDURE Main()
    TestWriteCanonical()
@@ -35,7 +36,7 @@ PROCEDURE Main()
    TestCanonical2()
    TestCanonical3()
    TestCanonical4()
-   TestTupleSetClass()
+   TestClasses()
    TestTupleOrder()
    TestListsAndNested()
    TestErrorsAndRejects()
@@ -131,102 +132,77 @@ STATIC PROCEDURE TestCanonical4()
    CHECK KvpTypeStr( KVP_TUPLEDEF ) == "tupledef" .AND. KvpTypeStr( KVP_TUPLE ) == "tuple"
    RETURN
 
-/* KvpTupleSet (kvpclass.prg): the same canonical message through the class,
- * what it refuses, and KvpStruct over a class written by hand. */
-STATIC PROCEDURE TestTupleSetClass()
-   LOCAL hMsg := KvpNew( 10 ), hIn, nErr
-   LOCAL oSet := KvpTupleSet():New(), oEmpty := KvpTupleSet():New(), oIn := KvpTupleSet():New()
-   LOCAL oAll, oBox
+/* The classes of kvpclass.prg, by hand: the generated code and its test
+ * (test/kvpgen/hb) are over them. */
+STATIC PROCEDURE TestClasses()
+   LOCAL ow := TKvpWriter():new( 5, 16 ), rd, cMsg, cIn := KvpEncode( KvpNew( 9 ) ), oBox := TestBox():New(), oOut
 
-   CHECK oSet:AddField( "id", KVP_INT32 )
-   CHECK oSet:AddField( "name", KVP_TEXT, "len=40" )
-   CHECK oSet:AddField( "born", KVP_DS )
-   CHECK oSet:AddRow( { 1, "Ana", hb_SToD( "19800115" ) } )
-   CHECK oSet:AddRow( { 2, "Luis", NIL } )
-   CHECK oEmpty:AddField( "n", KVP_INT64 )
-   oSet:AddTo( hMsg, 1 )
-   oEmpty:AddTo( hMsg, 2 )
-   CHECK Lower( hb_StrToHex( KvpEncode( hMsg ) ) ) == CANONICAL4_HEX
-
-   // the fields, and the tuples as an array of arrays
-   CHECK Len( oSet:aFields ) == 3 .AND. Len( oSet:aRows ) == 2 .AND. Len( oEmpty:aRows ) == 0
-   CHECK oSet:FieldPos( "name" ) == 2 .AND. oSet:FieldPos( "NAME" ) == 0 .AND. oSet:FieldPos( "x" ) == 0
-   CHECK oSet:aRows[ 2 ][ oSet:FieldPos( "name" ) ] == "Luis" .AND. oSet:aRows[ 2 ][ 3 ] == NIL
-   CHECK oSet:aFields[ 2 ][ KVP_FIELD_META ] == "len=40" .AND. oSet:aFields[ 1 ][ KVP_FIELD_META ] == ""
-
-   // what a reader would refuse is not added
-   CHECK ! oSet:AddField( "late", KVP_INT32 )                    // there are tuples already
-   CHECK ! oEmpty:AddField( "n", KVP_TEXT )                      // a repeated name
-   CHECK ! oEmpty:AddField( "", KVP_TEXT ) .AND. ! oEmpty:AddField( 5, KVP_TEXT )
-   CHECK ! oEmpty:AddField( "t", KVP_TUPLE ) .AND. ! oEmpty:AddField( "z", KVP_NULL ) .AND. ! oEmpty:AddField( "q" )
-   CHECK Len( oEmpty:aFields ) == 1
-   CHECK ! oSet:AddRow( { 1, "x" } )                             // one value short
-   CHECK ! oSet:AddRow( { 1, "x", NIL, NIL } )                   // one too many
-   CHECK ! oSet:AddRow( { "1", "x", NIL } )                      // a text for the int32
-   CHECK ! oSet:AddRow( { 1, 2, NIL } )                          // a number for the text
-   CHECK ! oSet:AddRow( { 1, "x", "19800115" } )                 // a text for the ds
-   CHECK ! oSet:AddRow( { 5000000000, "x", NIL } )               // too big for an int32
-   CHECK ! oSet:AddRow( "row" ) .AND. ! oIn:AddRow( {} )         // not an array; no definition
-   CHECK Len( oSet:aRows ) == 2
-   CHECK oSet:Fits( { NIL, NIL, NIL } ) .AND. ! oSet:Fits( { NIL, NIL } )
-
-   // reading
-   hIn := KvpParse( hb_HexToStr( CANONICAL4_HEX ), @nErr )
-   CHECK hIn != NIL
-   IF hIn != NIL
-      CHECK oIn:Read( hIn, 1 ) .AND. Len( oIn:aFields ) == 3 .AND. Len( oIn:aRows ) == 2
-      CHECK oIn:aFields[ 2 ][ KVP_FIELD_NAME ] == "name" .AND. oIn:aRows[ 1 ][ 2 ] == "Ana" .AND. oIn:aRows[ 2 ][ 3 ] == NIL
-      CHECK oIn:Read( hIn, 2 ) .AND. Len( oIn:aFields ) == 1 .AND. Len( oIn:aRows ) == 0
-      CHECK ! oIn:Read( hIn, 9 ) .AND. Len( oIn:aFields ) == 1    // no definition: left as it was
-   ENDIF
-
-   // every field type, and rows assigned as they are
-   oAll := KvpTupleSet():New()
-   oAll:AddField( "a", KVP_INT64 )
-   oAll:AddField( "b", KVP_TS )
-   oAll:AddField( "c", KVP_BIN )
-   oAll:AddField( "d", KVP_MSG )
-   oAll:AddField( "e", KVP_BOOL )
-   oAll:AddField( "f", KVP_FLOAT64 )
-   CHECK oAll:AddRow( { 1234567890123, 1700000000, Chr( 0 ) + Chr( 255 ), MakeRow( 3, "x" ), .T., 1.5 } )
-   CHECK ! oAll:AddRow( { 1, 2, "", "not a message", .T., 1.5 } ) .AND. ! oAll:AddRow( { 1, 2, "", NIL, 1, 1.5 } )
-   oAll:aRows := { { 1, 2, "x", NIL, .F., 0.5 }, { NIL, NIL, NIL, NIL, NIL, NIL } }
-   hMsg := KvpNew( 1 )
-   oAll:AddTo( hMsg, 7 )
-   hIn := KvpParse( KvpEncode( hMsg ) )
-   CHECK hIn != NIL .AND. oIn:Read( hIn, 7 ) .AND. Len( oIn:aRows ) == 2 .AND. oIn:aRows[ 1 ][ 3 ] == "x" .AND. oIn:aRows[ 2 ][ 5 ] == NIL
-   oAll:aRows := { { "wrong", 2, "x", NIL, .F., 0.5 } }          // what does not fit fails when written
-   hMsg := KvpNew( 1 )
-   CHECK Raises( {|| oAll:AddTo( hMsg, 7 ) } )
-
-   // KvpStruct: Encode and Decode over the Pack and Unpack of a class of one's own
-   oBox := TestBox():New()
+   CHECK ow:put_int32( 1, -5 ) .AND. ow:put_int64( 2, 1234567890123 ) .AND. ow:put_ts( 3, 1700000000 )
+   CHECK ow:put_text( 4, "x" ) .AND. ow:put_text( 5, NIL ) .AND. ow:put_bin( 6, Chr( 0 ) ) .AND. ow:put_bool( 7, .T. )
+   CHECK ow:put_float64( 8, 1.5 ) .AND. ow:put_ds( 9, "20261216" ) .AND. ow:put_ds( 10, hb_SToD( "" ) ) .AND. ow:put_null( 11 )
+   CHECK ow:put_msg( 12, cIn ) .AND. ow:put_text_list( 13, { "a", "b" } ) .AND. ow:put_text_list( 14, NIL )
    oBox:n := 42
-   CHECK oBox:Decode( oBox:Encode(), @nErr ) .AND. nErr == KVP_OK .AND. oBox:n == 42
-   CHECK ! oBox:Decode( "junk", @nErr ) .AND. nErr == KVP_E_TRUNCATED
-   hMsg := KvpNew( 77 )
-   CHECK ! oBox:Decode( KvpEncode( hMsg ), @nErr ) .AND. nErr == KVP_E_MISSING
+   CHECK ow:put_record( 15, 77, oBox ) .AND. ow:put_record( 15, 77, oBox )
+   cMsg := ow:get_message()
+   CHECK ow:nError == KVP_OK .AND. HB_ISSTRING( cMsg )
+   ow:destroy()
+   CHECK ow:nError == KVP_E_ARGUMENT .AND. ow:get_message() == NIL .AND. ! ow:put_int32( 1, 1 )
+   CHECK ow:destroy() == NIL
+
+   rd := TKvpReader():new( cMsg )
+   CHECK rd:nError == KVP_OK .AND. rd:n_command == 5 .AND. rd:n_service == 16 .AND. rd:c_reply_error == NIL
+   CHECK rd:get_int32( 1 ) == -5 .AND. rd:get_int64( 2 ) == 1234567890123 .AND. rd:get_ts( 3 ) == 1700000000
+   CHECK rd:get_text( 4 ) == "x" .AND. rd:get_text( 5 ) == "" .AND. rd:get_bin( 6 ) == Chr( 0 ) .AND. rd:get_bool( 7 )
+   CHECK rd:get_float64( 8 ) == 1.5 .AND. rd:get_ds( 9 ) == hb_SToD( "20261216" ) .AND. Empty( rd:get_ds( 10 ) )
+   CHECK rd:is_null( 11 ) .AND. ! rd:is_null( 1 ) .AND. rd:get_msg( 12 ) == cIn
+   CHECK Len( rd:get_text_list( 13 ) ) == 2 .AND. Len( rd:get_text_list( 14 ) ) == 0 .AND. Len( rd:get_int32_list( 13 ) ) == 0
+   CHECK rd:get_record( 15, TestBox():New() ):n == 42
+   CHECK Len( rd:get_record_list( 15, {|| TestBox():New() } ) ) == 2 .AND. rd:nError == KVP_OK
+   CHECK rd:get_int32( 99, .T. ) == NIL .AND. rd:get_record( 99, oBox, .T. ) == NIL .AND. rd:nError == KVP_OK
+   CHECK rd:get_text( 1 ) == "" .AND. rd:nError == KVP_E_MISSING         // of another type
+   rd:fail( KVP_E_FORMAT )
+   CHECK rd:nError == KVP_E_MISSING                                      // the first one stays
+   rd:destroy()
+   CHECK rd:n_command == NIL .AND. rd:get_int32( 1, .T. ) == NIL .AND. rd:destroy() == NIL
+   CHECK TKvpReader():new( "junk" ):nError == KVP_E_TRUNCATED .AND. TKvpReader():new( NIL ):nError == KVP_E_ARGUMENT
+
+   // what is not of the type of its method
+   ow := TKvpWriter():new( 1 )
+   CHECK ! ow:put_int32( 1, "1" ) .AND. ow:nError == KVP_E_TYPE .AND. ! ow:put_int32( 1, 1 ) .AND. ow:get_message() == NIL
+   ow := TKvpWriter():new( 1 )
+   CHECK ! ow:put_msg( 1, "junk" ) .AND. ow:nError == KVP_E_TRUNCATED
+   ow := TKvpWriter():new( 1 )
+   CHECK ! ow:put_record( 1, 77, NIL ) .AND. ow:nError == KVP_E_TYPE
+   ow := TKvpWriter():new( 1 )
+   CHECK ! ow:put_text_list( 1, { 5 } ) .AND. ow:nError == KVP_E_TYPE
+
+   // a request with no fields, and the error of a response
+   CHECK TKvpRequest():new( 3 ):set_message( TKvpRequest():new( 3 ):get_message() ) == KVP_OK
+   oOut := TKvpResponse():new( 3, 16 )
+   oOut:cError := "no"
+   cMsg := oOut:get_message()
+   oOut := TKvpResponse():new( 3 )
+   CHECK oOut:set_message( cMsg ) == KVP_E_REPLY .AND. oOut:nError == KVP_E_REPLY .AND. oOut:cError == "no" .AND. oOut:cError_a == "no"
+   CHECK KvpService( cMsg ) == 16 .AND. KvpService( KvpSetService( cMsg, 0 ) ) == 0
+
+   // the functions under them: one type alone, and the bytes of what was read
+   CHECK Len( KvpGetAll( KvpParse( cMsg ), 0, KVP_TEXT ) ) == 1 .AND. Len( KvpGetAll( KvpParse( cMsg ), 0, KVP_BIN ) ) == 0
+   CHECK KvpEncode( KvpParse( cMsg ) ) == cMsg
    RETURN
 
-CREATE CLASS TestBox INHERIT KvpStruct
+CREATE CLASS TestBox
    VAR n INIT 0
-   METHOD Pack()
-   METHOD Unpack( hMsg, nErr )
+   METHOD __kvp_serialize( ow )
+   METHOD __kvp_unserialize( rd )
 ENDCLASS
 
-METHOD Pack() CLASS TestBox
-   LOCAL hMsg := KvpNew( 77 )
-   KvpAddInt32( hMsg, 1, ::n )
-   RETURN hMsg
+METHOD __kvp_serialize( ow ) CLASS TestBox
+   ow:put_int32( 1, ::n )
+   RETURN ow:nError
 
-METHOD Unpack( hMsg, nErr ) CLASS TestBox
-   nErr := KVP_OK
-   IF KvpType( hMsg, 1 ) != KVP_INT32
-      nErr := KVP_E_MISSING
-      RETURN .F.
-   ENDIF
-   ::n := KvpGet( hMsg, 1 )
-   RETURN .T.
+METHOD __kvp_unserialize( rd ) CLASS TestBox
+   ::n := rd:get_int32( 1 )
+   RETURN rd:nError
 
 STATIC FUNCTION Raises( bCode )
    LOCAL lRaised := .F.
@@ -291,11 +267,11 @@ STATIC PROCEDURE TestWriteCanonical()
    KvpAddText( hMsg, 4, "h" + Chr( 0xC3 ) + Chr( 0xA9 ) + "llo" )
    KvpAddBin( hMsg, 5, Chr( 0 ) + Chr( 0xFF ) + Chr( 0x10 ) )
    cBytes := KvpEncode( hMsg )
-   CHECK Len( cBytes ) == 89
+   CHECK Len( cBytes ) == 104
    CHECK Lower( hb_StrToHex( cBytes ) ) == CANONICAL_HEX
    // the writer is still usable after encoding
    KvpAddInt32( hMsg, 6, 1 )
-   CHECK Len( KvpEncode( hMsg ) ) == 89 + 12
+   CHECK Len( KvpEncode( hMsg ) ) == 104 + 16
    RETURN
 
 STATIC PROCEDURE TestReadCanonical()
@@ -386,11 +362,11 @@ STATIC PROCEDURE TestErrorsAndRejects()
    CHECK KvpErrorStr( KVP_E_CRC ) == "crc32 mismatch"
 
    // the header alone says how long the message is
-   CHECK KvpSize( Left( cGood, 20 ), @nErr ) == Len( cGood ) .AND. nErr == KVP_OK
-   CHECK KvpSize( cGood ) == 89
-   CHECK KvpSize( KvpEncode( KvpNew( 3 ) ) ) == 20
-   CHECK KvpSize( Left( cGood, 19 ), @nErr ) == NIL .AND. nErr == KVP_E_TRUNCATED
-   CHECK KvpSize( "X" + SubStr( cGood, 2, 19 ), @nErr ) == NIL .AND. nErr == KVP_E_MAGIC
+   CHECK KvpSize( Left( cGood, 24 ), @nErr ) == Len( cGood ) .AND. nErr == KVP_OK
+   CHECK KvpSize( cGood ) == 104
+   CHECK KvpSize( KvpEncode( KvpNew( 3 ) ) ) == 24
+   CHECK KvpSize( Left( cGood, 23 ), @nErr ) == NIL .AND. nErr == KVP_E_TRUNCATED
+   CHECK KvpSize( "X" + SubStr( cGood, 2, 23 ), @nErr ) == NIL .AND. nErr == KVP_E_MAGIC
 
    // a closed-over wrong handle kind raises a catchable runtime error
    hMsg := KvpNew( 1 )

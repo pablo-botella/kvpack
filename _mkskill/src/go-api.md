@@ -42,7 +42,7 @@ func (m *Message) DataSize() int
 ```go
 func Decode(b []byte) (*Message, error)            // b is exactly one message; values alias b
 func Read(r io.Reader, max int) (*Message, error)  // one message from a stream, bounded; owns its bytes
-func DecodeHeader(b []byte) (Header, error)        // the first 20 bytes: how much follows
+func DecodeHeader(b []byte) (Header, error)        // the first 24 bytes: how much follows
 
 type Header struct {
     Command uint32

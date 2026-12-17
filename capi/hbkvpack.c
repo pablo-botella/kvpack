@@ -21,7 +21,7 @@
  *
  * Reading:
  *   hMsg := KvpParse( cBytes, [@nError] )        --> reader handle, or NIL (nError says why)
- *   nLen := KvpSize( cHeader, [@nError] )        --> total length of the message, from its first 20 bytes; NIL when
+ *   nLen := KvpSize( cHeader, [@nError] )        --> total length of the message, from its first 24 bytes; NIL when
  *                                                     they are no header (a stream reader: how much to read)
  *   KvpCommand( hMsg )                         --> command number
  *   KvpCount( hMsg )                             --> number of items
@@ -125,7 +125,7 @@ static hb_kvp *new_handle(int kind)
 HB_FUNC(KVPNEW)
 {
     hb_kvp *h = new_handle(KIND_WRITER);
-    h->command = (uint32_t)hb_parnl(1);
+    h->command = (uint32_t)hb_parnint(1);
     hb_retptrGC(h);
 }
 
@@ -326,6 +326,24 @@ static void bytes_put32(bytes *b, uint32_t v)
     bytes_put(b, t, 4);
 }
 
+/* bytes_put_head puts the 8 bytes before a value: two numbers of 16 bits
+ * and a size of 32. */
+static void bytes_put_head(bytes *b, uint16_t v1, uint16_t v2, uint32_t size)
+{
+    uint8_t t[4];
+    t[0] = (uint8_t)v1; t[1] = (uint8_t)(v1 >> 8); t[2] = (uint8_t)v2; t[3] = (uint8_t)(v2 >> 8);
+    bytes_put(b, t, 4);
+    bytes_put32(b, size);
+}
+
+/* bytes_put_value puts a value and the zeros up to a multiple of 8. */
+static void bytes_put_value(bytes *b, const void *data, size_t n)
+{
+    static const uint8_t zeros[KVP_ALIGN] = { 0 };
+    bytes_put(b, data, n);
+    bytes_put(b, zeros, KVP_PADDING(n));
+}
+
 /* KvpAddTupleDef( hMsg, nKey, aFields ) writes the definition of the tuples
  * that follow under nKey: aFields holds one { cName, nType [, cMeta ] } per
  * field, nType a KVP_INT32..KVP_DS constant, cMeta the application's own
@@ -351,41 +369,40 @@ HB_FUNC(KVPADDTUPLEDEF)
         }
     }
     n = hb_arrayLen(a);
+    if (n > 0xFFFF)                     /* the key of a field in a tuple has 16 bits */
+        goto bad;
     bytes_put32(&b, (uint32_t)n);
+    bytes_put32(&b, 0);                 /* reserved */
     for (i = 1; i <= n; i++) {
         PHB_ITEM f = hb_arrayGetItemPtr(a, i);
         const char *name;
         HB_SIZE nl, ml;
         int type;
-        uint8_t t[2];
         if (!f || !HB_IS_ARRAY(f) || hb_arrayLen(f) < 2)
             goto bad;
         name = hb_arrayGetCPtr(f, 1);
         nl = hb_arrayGetCLen(f, 1);
         type = hb_arrayGetNI(f, 2);
         ml = hb_arrayLen(f) >= 3 ? hb_arrayGetCLen(f, 3) : 0;
-        if (nl == 0 || type < KVP_INT32 || type > KVP_DS)
+        if (nl == 0 || nl > 0xFFFF || type < KVP_INT32 || type > KVP_DS)
             goto bad;
         for (j = 1; j < i; j++) {
             PHB_ITEM o = hb_arrayGetItemPtr(a, j);
             if (hb_arrayGetCLen(o, 1) == nl && memcmp(hb_arrayGetCPtr(o, 1), name, nl) == 0)
                 goto bad;
         }
-        t[0] = (uint8_t)type;
-        t[1] = 0;
-        bytes_put(&b, t, 2);
-        bytes_put32(&b, (uint32_t)nl);
-        bytes_put(&b, name, nl);
-        bytes_put32(&b, (uint32_t)ml);
+        bytes_put_head(&b, (uint16_t)type, (uint16_t)nl, (uint32_t)ml);
+        bytes_put_value(&b, name, nl);
         if (ml)
-            bytes_put(&b, hb_arrayGetCPtr(f, 3), ml);
+            bytes_put_value(&b, hb_arrayGetCPtr(f, 3), ml);
     }
     add_item(h, key, KVP_TUPLEDEF, b.p, b.len);
     h->def_item = h->nitems;
     hb_xfree(b.p);
     return;
 bad:
-    hb_xfree(b.p);
+    if (b.p)
+        hb_xfree(b.p);
     arg_error("a tuple field is { cName, nType [, cMeta ] }: a name not used before and a type KVP_INT32..KVP_DS");
 }
 
@@ -425,20 +442,18 @@ HB_FUNC(KVPADDTUPLE)
     for (i = 0; i < def.nfields; i++) {
         PHB_ITEM v = hb_arrayGetItemPtr(a, i + 1);
         kvp_tupledef_field(&def, i, &f);
-        t[0] = (uint8_t)(HB_IS_NIL(v) ? KVP_NULL : f.type);     /* each value says its type */
-        t[1] = 0;
-        bytes_put(&b, t, 2);
-        if (HB_IS_NIL(v)) {
-            bytes_put32(&b, 0);
+        if (HB_IS_NIL(v)) {                     /* each value is an item: its position, type and size */
+            bytes_put_head(&b, (uint16_t)(i + 1), KVP_NULL, 0);
             continue;
         }
+#define PUT(data, n) (bytes_put_head(&b, (uint16_t)(i + 1), f.type, (uint32_t)(n)), bytes_put_value(&b, (data), (n)))
         switch (f.type) {
         case KVP_INT32: {
             HB_MAXINT n = hb_itemGetNInt(v);
             if (!HB_IS_NUMERIC(v))
                 goto bad;
-            bytes_put32(&b, 4);
-            bytes_put32(&b, (uint32_t)n);
+            t[0] = (uint8_t)n; t[1] = (uint8_t)(n >> 8); t[2] = (uint8_t)(n >> 16); t[3] = (uint8_t)(n >> 24);
+            PUT(t, 4);
             break;
         }
         case KVP_INT64:
@@ -446,8 +461,7 @@ HB_FUNC(KVPADDTUPLE)
             if (!HB_IS_NUMERIC(v))
                 goto bad;
             put64(t, hb_itemGetNInt(v));
-            bytes_put32(&b, 8);
-            bytes_put(&b, t, 8);
+            PUT(t, 8);
             break;
         case KVP_FLOAT64: {
             double d = hb_itemGetND(v);
@@ -456,31 +470,27 @@ HB_FUNC(KVPADDTUPLE)
                 goto bad;
             memcpy(&bits, &d, 8);
             put64(t, (HB_MAXINT)bits);
-            bytes_put32(&b, 8);
-            bytes_put(&b, t, 8);
+            PUT(t, 8);
             break;
         }
         case KVP_TEXT:
         case KVP_BIN:
             if (!HB_IS_STRING(v))
                 goto bad;
-            bytes_put32(&b, (uint32_t)hb_itemGetCLen(v));
-            bytes_put(&b, hb_itemGetCPtr(v), hb_itemGetCLen(v));
+            PUT(hb_itemGetCPtr(v), hb_itemGetCLen(v));
             break;
         case KVP_BOOL:
             if (!HB_IS_LOGICAL(v))
                 goto bad;
             t[0] = (uint8_t)(hb_itemGetL(v) ? 1 : 0);
-            bytes_put32(&b, 1);
-            bytes_put(&b, t, 1);
+            PUT(t, 1);
             break;
         case KVP_DS: {
             char s[9];
             if (!HB_IS_DATETIME(v))
                 goto bad;
             hb_itemGetDS(v, s);                  /* as DToS: 8 spaces for an empty date */
-            bytes_put32(&b, 8);
-            bytes_put(&b, s, 8);
+            PUT(s, 8);
             break;
         }
         case KVP_MSG: {
@@ -488,15 +498,13 @@ HB_FUNC(KVPADDTUPLE)
             if (!sub || !sub->kind)
                 goto bad;
             if (sub->kind == KIND_READER) {
-                bytes_put32(&b, (uint32_t)sub->len);
-                bytes_put(&b, sub->bytes, sub->len);
+                PUT(sub->bytes, sub->len);
             } else {
                 size_t len;
                 uint8_t *buf = encode(sub, &len);
                 if (!buf)
                     goto bad;
-                bytes_put32(&b, (uint32_t)len);
-                bytes_put(&b, buf, len);
+                PUT(buf, len);
                 hb_xfree(buf);
             }
             break;
@@ -504,6 +512,7 @@ HB_FUNC(KVPADDTUPLE)
         default:
             goto bad;
         }
+#undef PUT
     }
     add_item(h, key, KVP_TUPLE, b.p, b.len);
     if (b.p)
@@ -515,11 +524,18 @@ bad:
     arg_error("a tuple value is not of the type of its field");
 }
 
+/* KvpEncode( hMsg ) --> the bytes of a message: of one being written, or of
+ * one that was read (a nested one too). */
 HB_FUNC(KVPENCODE)
 {
-    hb_kvp *h = get_handle(1, KIND_WRITER);
+    hb_kvp *h = (hb_kvp *)hb_parptrGC(&s_gcKvp, 1);
     size_t len;
     uint8_t *buf;
+    if (h && h->kind == KIND_READER) {
+        hb_retclen((const char *)h->bytes, (HB_SIZE)h->len);
+        return;
+    }
+    h = get_handle(1, KIND_WRITER);
     if (!h)
         return;
     buf = encode(h, &len);
@@ -564,7 +580,7 @@ HB_FUNC(KVPPARSE)
 
 /* KvpSize( cHeader, [@nError] ) --> the total length of the message whose
  * first bytes are cHeader (header included), or NIL with nError set. It
- * needs the 20 bytes of the header and checks only magic and version: a
+ * needs the 24 bytes of the header and checks only magic and version: a
  * stream reader learns from it how much to read before KvpParse. */
 HB_FUNC(KVPSIZE)
 {
@@ -582,7 +598,7 @@ HB_FUNC(KVPCOMMAND)
 {
     hb_kvp *h = get_handle(1, KIND_READER);
     if (h)
-        hb_retnl((long)h->msg.command);
+        hb_retnint((HB_MAXINT)h->msg.command);
 }
 
 HB_FUNC(KVPCOUNT)
@@ -721,17 +737,22 @@ HB_FUNC(KVPGET)
     hb_itemReturnRelease(item_value(&h->msg, &it));
 }
 
+/* KvpGetAll( hMsg, nKey, [nType] ) --> the values of every item with the
+ * key, of that type alone when it is given. */
 HB_FUNC(KVPGETALL)
 {
     hb_kvp *h = get_handle(1, KIND_READER);
     PHB_ITEM a;
     kvp_item it;
-    int rc;
+    int rc, type = hb_parni(3);
     if (!h)
         return;
     a = hb_itemArrayNew(0);
     for (rc = kvp_find(&h->msg, (uint16_t)hb_parni(2), &it); rc == KVP_OK; rc = kvp_find_next(&h->msg, &it)) {
-        PHB_ITEM v = item_value(&h->msg, &it);
+        PHB_ITEM v;
+        if (type && it.type != type)
+            continue;
+        v = item_value(&h->msg, &it);
         hb_arrayAdd(a, v);
         hb_itemRelease(v);
     }

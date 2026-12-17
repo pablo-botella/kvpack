@@ -9,7 +9,7 @@ mkskill:
 kvpack has no transport: a message is a run of bytes and goes wherever bytes
 go. `Encode`/`WriteTo` produce them; `Decode` takes bytes already in hand and
 `Read(r, max)` takes exactly one message from a stream, leaving the next one
-in it. The 20-byte header (`DecodeHeader`) is all a reader needs to know how
+in it. The 24-byte header (`DecodeHeader`) is all a reader needs to know how
 much to read.
 
 As the body of an HTTP `POST`, for instance, it is a few lines on each side:

@@ -89,6 +89,11 @@ func C(f *schema.File, prefix, hname string) (h, c []byte, err error) {
 			hw("#define %s_REC_%s %du\n", P, strings.ToUpper(bl.Name), bl.Number)
 		}
 	}
+	if sv != nil {
+		hw("\n/* The id of %s: the high 16 bits of the command of each of its calls on\n", serviceWhat(f))
+		hw(" * the wire, the low 16 being the number of the command. */\n")
+		hw("#define %s 0x%04Xu\n", cServiceID(P), f.ServiceID)
+	}
 	for _, bl := range f.Blocks {
 		if len(bl.Fields) == 0 {
 			continue
@@ -111,7 +116,7 @@ func C(f *schema.File, prefix, hname string) (h, c []byte, err error) {
 	}
 	if sv != nil {
 		cServer(hw, cw, sv, tn, P)
-		cClient(hw, cw, sv, tn)
+		cClient(hw, cw, sv, tn, P)
 	}
 	hw("\n#ifdef __cplusplus\n}\n#endif\n\n#endif /* %s */\n", guard)
 	return []byte(hb.String()), []byte(cb.String()), nil
@@ -169,6 +174,10 @@ const cUsage = `
 func cKey(P string, bl *schema.Block, fl *schema.Field) string {
 	return P + "_" + strings.ToUpper(blockName(bl)) + "_" + strings.ToUpper(fl.Name)
 }
+
+// cServiceID is the constant that holds the id of the service: in the C
+// header and in the .ch of Harbour and Xbase++.
+func cServiceID(P string) string { return P + "_SERVICE_ID" }
 
 func cNum(P string, bl *schema.Block) string {
 	if bl.Kind == schema.Record {
@@ -242,6 +251,9 @@ func cCheck(f *schema.File, prefix string, tn names) error {
 		}
 		seen[id] = what
 		return nil
+	}
+	if len(f.Commands()) > 0 {
+		seen[cServiceID(P)] = "the id of the service"
 	}
 	for _, bl := range f.Blocks {
 		if bl.Kind != schema.Reply {
@@ -553,6 +565,9 @@ func cService(f *schema.File, prefix string, tn names) (*cSvc, error) {
 	if err := claim(sv.client, "the client", 1); err != nil {
 		return nil, err
 	}
+	if err := claim(sv.client+"_init", "the function that prepares a client", 1); err != nil {
+		return nil, err
+	}
 	for _, b := range f.Commands() {
 		name := cbase + "_call_" + b.Name
 		if err := claim(name, "the call of command "+b.Name, b.Line); err != nil {
@@ -582,7 +597,10 @@ const cServerUsage = `/*
  *
  * It verifies the message, decodes the request into the message of its
  * command and calls the handler; that is all it does. What is replied, and
- * how it reaches the caller, is the handler's. It calls nobody and returns
+ * how it reaches the caller, is the handler's. The command of the message is
+ * the number of the command alone: who serves several services tells them
+ * apart by the id in the high 16 bits (X_SERVICE_ID, kvp_service) and takes
+ * it out (kvp_set_service with 0) before calling. It calls nobody and returns
  * the error of kvp_parse when the bytes are no message, KVP_E_NOT_FOUND when
  * the command is none of these or its function is NULL, and KVP_E_MISSING
  * when the request misses a required field.
@@ -590,8 +608,12 @@ const cServerUsage = `/*
  * The client side, with no transport in it either. A client is a function,
  * call(transport, io), and transport, its own pointer: the function sends
  * the request io holds and leaves the reply in io, returning 0, or anything
- * else when it could not. Per command:
+ * else when it could not. X_client_init fills a client with them and with
+ * the id of the service its calls carry, X_SERVICE_ID; set its service
+ * member after it when the server has the service under another id. Per
+ * command:
  *
+ *   X_client_init(&client, call, transport)
  *   X_call_<command>(&client, &req, &a, &io, &reply)
  *
  * encodes req (its variable data in the arena a) into io, calls, and decodes
@@ -699,10 +721,15 @@ func CHandler(f *schema.File, prefix, hname string) ([]byte, error) {
 
 // cClient writes the client side: the struct of a client and a function per
 // command that calls it.
-func cClient(hw, cw func(string, ...any), sv *cSvc, tn names) {
+func cClient(hw, cw func(string, ...any), sv *cSvc, tn names, P string) {
 	hw("\n/* A client: what carries its calls. call sends the request io holds and\n")
-	hw(" * leaves the reply in io; it returns 0, or anything else when it failed. */\n")
-	hw("typedef struct {\n    int (*call)(void *transport, kvp_buffer *io);\n    void *transport;\n} %s;\n\n", sv.client)
+	hw(" * leaves the reply in io; it returns 0, or anything else when it failed.\n")
+	hw(" * service is the id of the service its calls carry, in the high 16 bits of\n")
+	hw(" * their command. %s_init fills the three: service with %s. */\n", sv.client, cServiceID(P))
+	hw("typedef struct {\n    int (*call)(void *transport, kvp_buffer *io);\n    void *transport;\n    uint16_t service;\n} %s;\n\n", sv.client)
+	hw("void %s_init(%s *c, int (*call)(void *transport, kvp_buffer *io), void *transport);\n", sv.client, sv.client)
+	cw("\nvoid %s_init(%s *c, int (*call)(void *transport, kvp_buffer *io), void *transport)\n{\n", sv.client, sv.client)
+	cw("    if (!c)\n        return;\n    c->call = call;\n    c->transport = transport;\n    c->service = %s;\n}\n", cServiceID(P))
 	for _, b := range sv.f.Commands() {
 		fn, req := sv.call[b.Name], tn[b]
 		r := sv.reply[b.Name]
@@ -723,6 +750,7 @@ func cClient(hw, cw func(string, ...any), sv *cSvc, tn names) {
 		}
 		cw("    n = %s_size(req, a);\n    io->size = 0;\n    p = kvp_buffer_lock_bytes(io, n);\n    if (!p)\n        return KVP_E_FULL;\n", req)
 		cw("    rc = %s_encode(req, a, p, n, &len);\n    if (rc != KVP_OK)\n        return rc;\n", req)
+		cw("    kvp_set_service(p, c->service);\n")
 		cw("    kvp_buffer_unlock_bytes(io, len);\n    if (c->call(c->transport, io) != 0)\n        return KVP_E_CALL;\n")
 		if r != nil {
 			cw("    return %s_decode(io, reply);\n}\n", tn[r])

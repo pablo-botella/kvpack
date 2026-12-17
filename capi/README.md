@@ -19,8 +19,11 @@ bits; the two source files drop into any program.
   arena is exercised by the test of the generated code.
 - `hbkvpack.c` / `kvpack.ch` / `hbkvpack.hbp` — the Harbour wrapper
   (see below) and `test_hbkvpack.prg` / `.hbp`, its test.
-- `kvpclass.prg` — the Harbour classes over the wrapper: `KvpTupleSet`
-  and `KvpStruct`, the base of the classes generated from a `.kvp`.
+- `kvpclass.prg` — the Harbour classes over the wrapper: `TKvpWriter`,
+  `TKvpReader`, and the parents of the classes generated from a `.kvp`.
+
+Xbase++ uses nothing of this folder: it writes and reads through classes of
+[ot4xb](https://github.com/pablo-botella/ot4xb).
 
 ## Build and test
 
@@ -68,7 +71,7 @@ if (kvp_parse(bytes, n, &m) == KVP_OK) {        /* header, items, crc32 all chec
   `kvp_end(w, &len)` seals count, size and crc32. Once an add fails
   (`KVP_E_FULL`, `KVP_E_TYPE`) the writer stays failed and `kvp_end`
   reports it, so a run of adds is checked once. `kvp_room(nitems,
-  value_bytes)` sizes a buffer.
+  value_bytes)` gives a buffer size that is enough, padding included.
 - **Reader.** `kvp_parse(buf, len, &m)` validates everything (nested
   messages included) and `m` points into `buf`, which must outlive it. The
   walk is `kvp_first` / `kvp_next`, or `kvp_find(key)` / `kvp_find_next`
@@ -77,8 +80,18 @@ if (kvp_parse(bytes, n, &m) == KVP_OK) {        /* header, items, crc32 all chec
   (pointer and size into the message), `_bool` (0/1), `_float64`, `_ds`
   (`yyyymmdd`, 0 for the null date) or `_msg` (a nested `kvp_message`).
   The `kvp_get_*` family does find and read in one call, first item wins.
-- **Streams.** `kvp_header(buf, 20, &m)` reads only the header so a
+- **Streams.** `kvp_header(buf, KVP_HEADER_SIZE, &m)` reads only the header so a
   socket reader knows how many bytes follow (`m.size`) before `kvp_parse`.
+- **Services.** The code generated from a `.kvp` puts two numbers of 16
+  bits in the command of a call: the id of its service in the high ones, 0
+  for a service with no id, and the number of the command in the low ones.
+  `kvp_service(message)` reads the id from the header of a whole message
+  and `kvp_set_service(message, id)` writes it there (0 takes it out); the
+  crc32 covers the items, not the header, so nothing else changes.
+  `KVP_COMMAND(service, number)`, `KVP_SERVICE(command)` and
+  `KVP_NUMBER(command)` do the arithmetic. A generated multiplexer takes the
+  command by its number alone: who serves several services takes the id out
+  first.
 - **By reference.** `kvp_utf8` and `kvp_bytes` are `{ p, len }` pairs:
   `kvp_get_utf8` / `kvp_item_utf8` point one at a text item with no copy
   and no terminator (convert straight from `p, len`), `kvp_add_utf8` writes
@@ -271,15 +284,15 @@ ENDIF
 | `KvpAddTupleDef( hMsg, nKey, aFields )` | the definition of the tuples that follow: `{ { cName, nType [, cMeta ] }, ... }`, `nType` a `KVP_INT32`..`KVP_DS` |
 | `KvpAddTuple( hMsg, nKey, aValues )` | one tuple, right after its definition: one value per field, `NIL` for a null |
 | `KvpAddMsg( hMsg, nKey, hSub )` | nest a message: a writer (encoded now) or a parsed one |
-| `KvpEncode( hMsg )` | the bytes; the writer stays usable |
+| `KvpEncode( hMsg )` | the bytes, of a writer (it stays usable) or of a parsed message |
 | `KvpParse( cBytes, [@nError] )` | a reader handle over a verified copy, or NIL |
-| `KvpSize( cHeader, [@nError] )` | the total length of a message (header included) from its first 20 bytes, so a stream reader knows how much to read before `KvpParse`; NIL when they are no header |
-| `KvpCommand / KvpCount( hMsg )` | command number, number of items |
+| `KvpSize( cHeader, [@nError] )` | the total length of a message (header included) from its first 24 bytes, so a stream reader knows how much to read before `KvpParse`; NIL when they are no header |
+| `KvpCommand / KvpCount( hMsg )` | command number (with the id of the service in its high 16 bits, when the message is a call that carries one), number of items |
 | `KvpGet( hMsg, nKey, [nNth] )` | the value, typed by the item (numeric, string, logical, date or a nested handle; a tuple definition or a tuple as an array); NIL for a null and when absent |
 | `KvpTupleDef( hMsg, nKey )` | the definition under the key as `{ { cName, nType, cMeta }, ... }`, or NIL |
 | `KvpTuples( hMsg, nKey )` | its tuples: an array of arrays of values, `NIL` for a null field (empty when there are none; NIL when the key holds no definition) |
 | `KvpIsNull( hMsg, nKey )` | `.T.` when the first item with the key is a null; `.F.` when it holds a value or is absent |
-| `KvpGetAll( hMsg, nKey )` | every value under the key (a list) |
+| `KvpGetAll( hMsg, nKey, [nType] )` | every value under the key (a list), or only those of that type |
 | `KvpItem( hMsg, nIndex )` | `{ nKey, nType, xValue }` of the nIndex-th item |
 | `KvpType( hMsg, nKey )` | `KVP_INT32`.. `KVP_TUPLE`, 0 when absent |
 | `KvpErrorText( hMsg )` | the text of an error reply, or NIL |
@@ -294,51 +307,56 @@ values are UTF-8 bytes both ways; converting to the program's code page
 ### Classes
 
 `kvpclass.prg` (in `hbkvpack.hbp`, or added to a program's own sources)
-puts two classes over those functions.
+puts four classes over those functions. The same ones are in ot4xb for
+Xbase++, and are used in the same way; only `int64` and `ts`, which here are
+numbers, differ.
 
-**`KvpTupleSet`** — a tuple definition and its tuples, one class for any
-shape: the fields, and a two-dimensional array with the tuples.
+**`TKvpWriter`** writes a message field by field, and **`TKvpReader`** reads
+it. Both keep their first error in `nError`, so it is enough to check it at the
+end:
 
 ```xbase
-oSet := KvpTupleSet():New()
-oSet:AddField( "id", KVP_INT32 )
-oSet:AddField( "name", KVP_TEXT, "len=40" )     // name, type and the application's meta
-oSet:AddRow( { 1, "Ana" } )
-oSet:AddRow( { 2, NIL } )                       // NIL is a null
-oSet:AddTo( hMsg, K_ROWS )                      // the definition and its tuples, under the key
+ow := TKvpWriter():new( CMD_LOGIN )             // and the id of the service, when there is one
+ow:put_text( K_USER, "bob" )
+ow:put_ts( K_WHEN, hb_UnixTime() )
+cBytes := ow:get_message()                      // NIL when there was an error: ow:nError
+ow:destroy()
 
-oIn := KvpTupleSet():New()
-IF oIn:Read( hReply, K_ROWS )
-   FOR EACH aRow IN oIn:aRows
-      ? aRow[ 1 ], aRow[ oIn:FieldPos( "name" ) ]
-   NEXT
+rd := TKvpReader():new( cReply )                // checks the whole message
+cName := rd:get_text( K_NAME )                  // not there: "", and nError is KVP_E_MISSING
+nLevel := rd:get_int32( K_LEVEL, .T. )          // optional: NIL when it is not there
+IF rd:nError != KVP_OK
+   ? KvpErrorStr( rd:nError )
 ENDIF
+rd:destroy()
 ```
 
-| member | does |
+| `TKvpWriter` | does |
 |---|---|
-| `aFields` | `{ { cName, nType, cMeta }, ... }` (`KVP_FIELD_NAME`, `_TYPE`, `_META`) |
-| `aRows` | the tuples: `aRows[ nTuple ][ nField ]`, `NIL` for a null |
-| `AddField( cName, nType, [cMeta] )` | appends a field; `.F.` for an empty or repeated name, a type that is none of `KVP_INT32`..`KVP_DS`, or once there are tuples |
-| `AddRow( aValues )` | appends a tuple; `.F.` when it does not have one value per field, each `NIL` or of its field's type |
-| `Fits( aValues )` | whether the values are a tuple of the definition |
-| `FieldPos( cName )` | the position of a field, 0 when there is none |
-| `AddTo( hMsg, nKey )` | writes the definition and the tuples into a writer |
-| `Read( hMsg, nKey )` | fills the object from a parsed message; `.F.` when the key holds no definition |
+| `put_int32`, `put_int64`, `put_ts`, `put_text`, `put_bin`, `put_bool`, `put_float64`, `put_ds( nKey, xValue )` | add a field; `.F.`, and `KVP_E_TYPE`, when the value is not of that type |
+| `put_null( nKey )` | adds a null |
+| `put_msg( nKey, cMessage )` | adds a message already made, after checking it |
+| `put_text_list( nKey, aText )` | adds a text per element |
+| `put_record( nKey, nRecord, oRecord )` | adds a message inside this one, with the fields that `oRecord:__kvp_serialize( ow )` writes |
 
-Both arrays may be assigned as they are (`oSet:aRows := aResult`); rows
-that do not fit the definition then fail when the message is written.
+| `TKvpReader` | does |
+|---|---|
+| `get_int32`, `get_int64`, `get_ts`, `get_text`, `get_bin`, `get_bool`, `get_float64`, `get_ds`, `get_msg( nKey, [lOptional] )` | the value of a field; `get_msg` gives the bytes of the message |
+| `is_null( nKey )` | whether the field came as a null |
+| `get_text_list( nKey )`, `get_int32_list( nKey )` | an array, empty when none came |
+| `get_record( nKey, oRecord, [lOptional] )`, `get_record_list( nKey, bNew )` | `oRecord`, filled by its `__kvp_unserialize( rd )`; an array of those that `bNew` gives |
+| `n_command`, `n_service`, `c_reply_error` | the command, the id of the service, and the text of an error reply (`NIL` when it is none) |
 
-**`KvpMsg`** — the base of the message of one call on the server side, as
-the multiplexer generated from a `.kvp` hands it to the application's
-handler: `request` (the request, unpacked), `reply` (the reply, new and
-empty, to fill; `NIL` when the command declares none), `nCommand`,
-`Pack()` --> writer handle with the reply, `Encode()` --> its bytes, and
-`PackError( cText )` --> writer handle with an error reply. See the main
+**`TKvpRequest`** and **`TKvpResponse`** are the parents of the classes the
+`kvpack` command generates from a `.kvp`: `new( nCommand, [nService] )`,
+`get_message()` --> the bytes, or `NIL` with `nError` set, and
+`set_message( cBytes )` --> `nError`. A response with a text in `cError` is an
+error reply; reading one gives `KVP_E_REPLY` and leaves its text there.
+`cError_a` is the same text in the code page of the program. See the main
 README.
 
-**`KvpStruct`** — the base of the classes the `kvpack` command generates
-from a `.kvp` (one per command, reply and record, a variable per field): a
-class gives `Pack()` --> writer handle and `Unpack( hMsg, @nErr )` -->
-`.T.`/`.F.`, and inherits `Encode()` --> bytes and `Decode( cBytes, @nErr )`.
-See the main README.
+Next to the classes, two functions for the id of the service a call
+carries in the high 16 bits of its command (see **Services** above):
+`KvpService( cBytes )` --> the id in the bytes of a message, 0 when they are
+not even a header, and `KvpSetService( cBytes, nService )` --> the bytes
+with that id, 0 taking it out.

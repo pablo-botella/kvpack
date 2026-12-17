@@ -1051,6 +1051,15 @@ int api_dispatch(const api_handler *h, void *app, const kvp_buffer *b, void *ctx
     return KVP_E_NOT_FOUND;
 }
 
+void api_client_init(api_client *c, int (*call)(void *transport, kvp_buffer *io), void *transport)
+{
+    if (!c)
+        return;
+    c->call = call;
+    c->transport = transport;
+    c->service = API_SERVICE_ID;
+}
+
 int api_call_login(const api_client *c, const api_login *req, const kvp_buffer *a, kvp_buffer *io, api_login_reply *reply)
 {
     size_t n, len = 0;
@@ -1066,6 +1075,7 @@ int api_call_login(const api_client *c, const api_login *req, const kvp_buffer *
     rc = api_login_encode(req, a, p, n, &len);
     if (rc != KVP_OK)
         return rc;
+    kvp_set_service(p, c->service);
     kvp_buffer_unlock_bytes(io, len);
     if (c->call(c->transport, io) != 0)
         return KVP_E_CALL;
@@ -1088,6 +1098,7 @@ int api_call_ping(const api_client *c, const api_heartbeat *req, const kvp_buffe
     rc = api_heartbeat_encode(req, a, p, n, &len);
     if (rc != KVP_OK)
         return rc;
+    kvp_set_service(p, c->service);
     kvp_buffer_unlock_bytes(io, len);
     if (c->call(c->transport, io) != 0)
         return KVP_E_CALL;
@@ -1112,6 +1123,7 @@ int api_call_query(const api_client *c, const api_query *req, const kvp_buffer *
     rc = api_query_encode(req, a, p, n, &len);
     if (rc != KVP_OK)
         return rc;
+    kvp_set_service(p, c->service);
     kvp_buffer_unlock_bytes(io, len);
     if (c->call(c->transport, io) != 0)
         return KVP_E_CALL;
@@ -1134,6 +1146,7 @@ int api_call_every(const api_client *c, const api_every *req, const kvp_buffer *
     rc = api_every_encode(req, a, p, n, &len);
     if (rc != KVP_OK)
         return rc;
+    kvp_set_service(p, c->service);
     kvp_buffer_unlock_bytes(io, len);
     if (c->call(c->transport, io) != 0)
         return KVP_E_CALL;

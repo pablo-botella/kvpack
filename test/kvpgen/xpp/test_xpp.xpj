@@ -1,0 +1,19 @@
+[PROJECT]
+    COMPILE       = xpp
+    COMPILE_FLAGS = /n /m /w /wi /wl /q
+    GUI           = no
+    DEBUG         = no
+    LINKER        = alink
+    LINK_FLAGS    = /PM:VIO
+    PROJECT.XPJ
+
+[PROJECT.XPJ]
+    test_xpp.exe
+
+[test_xpp.exe]
+    test_xpp.prg
+    api_login.prg
+    api_heartbeat.prg
+    api_records.prg
+    api_every.prg
+    ot4xb.lib

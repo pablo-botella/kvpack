@@ -34,6 +34,7 @@ call it by its name.
    C and Harbour: the files of the capi folder of the repository.
      C        kvpack.c, dyn_buffer.c, kvp_arena.c and their headers
      Harbour  kvpack.c, hbkvpack.c, kvpclass.prg and kvpack.ch
+   Xbase++: ot4xb 1.8.2.0 or higher (its classes TKvpRequest and TKvpResponse).
 
 
 3. Write the declaration
@@ -53,15 +54,26 @@ call it by its name.
    The files of this folder are a whole example: api.kvp, api_records.kvp,
    api_query.kvp and api_every.kvp.
 
+   A server that offers several services over one connection tells their
+   calls apart by the id of each, which the declaration gives after the name:
+
+    service api id 0x0010
+
+   The id (16 bits, 0 when none is written) travels in the high half of the
+   command of each call; the generated client writes it and the generated
+   constant holds it (ServiceID in Go, API_SERVICE_ID in C, n_service in the
+   Harbour and Xbase++ classes).
+
 
 4. Check it and generate
 
     kvpack check api.kvp
-    kvpack gen -go api/api_kvp.go -c c/api_kvp.h -hb hb/api_kvp.prg api.kvp
+    kvpack gen -go api/api_kvp.go -c c/api_kvp.h -hb hb -xpp xpp api.kvp
 
-   Give only the outputs you want: -go, -c, -hb, or several. The folders must
-   exist. With "service api" in the declaration, the Go package and the
-   prefix of the C and Harbour names are "api"; -pkg and -prefix change them.
+   Give only the outputs you want: -go, -c, -hb, -xpp, or several. The folders
+   must exist. With "service api" in the declaration, the Go package and the
+   prefix of the C, Harbour and Xbase++ names are "api"; -pkg and -prefix
+   change them.
 
    What is written:
 
@@ -69,8 +81,14 @@ call it by its name.
                            api/api_handler-go.txt       skeleton of a handler
     -c c/api_kvp.h         c/api_kvp.h, c/api_kvp.c
                            c/api_handler-c.txt
-    -hb hb/api_kvp.prg     hb/api_kvp.prg, hb/api_kvp.ch
-                           hb/api_handler-prg.txt
+    -hb hb                 hb/api_login.prg, ...        the Harbour classes, a file per command
+                           hb/api_records.prg
+    -xpp xpp               xpp/api_login.prg, ...       the Xbase++ classes, the same
+                           xpp/api_records.prg
+
+   Those classes have the same names in Harbour and in Xbase++, and are used in
+   the same way. With -genansimethods each text has another member, its name and
+   _a, with the same text in ANSI.
 
    The generated files are not to be edited: change the .kvp and generate
    again. The skeletons are to copy under a name of your own and fill; they
