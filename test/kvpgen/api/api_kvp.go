@@ -959,7 +959,8 @@ type Server struct {
 func NewServer(h Handler) *Server { return &Server{Handler: h} }
 
 // Dispatch hands the call m holds to the handler. It fails, calling nobody,
-// when the command is none of these or the request misses a required field.
+// when the command is none of these (kvpack.ErrUnknownCommand) or the request
+// misses a required field.
 func (s *Server) Dispatch(ctx context.Context, m *kvpack.Message) error {
 	switch m.Command {
 	case CmdLogin:
@@ -987,7 +988,7 @@ func (s *Server) Dispatch(ctx context.Context, m *kvpack.Message) error {
 		}
 		s.Handler.OnEvery(ctx, msg)
 	default:
-		return fmt.Errorf("unknown command %d", m.Command)
+		return fmt.Errorf("%w %d", kvpack.ErrUnknownCommand, m.Command)
 	}
 	return nil
 }

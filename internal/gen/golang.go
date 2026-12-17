@@ -419,14 +419,14 @@ func goServer(w func(string, ...any), sv *goSvc, tn names) {
 	w("\n// %s is the multiplexer of %s.\ntype %s struct {\n\tHandler %s\n}\n", sv.server, what, sv.server, sv.handler)
 	w("\n// New%s returns a multiplexer that calls h.\nfunc New%s(h %s) *%s { return &%s{Handler: h} }\n", sv.server, sv.server, sv.handler, sv.server, sv.server)
 	w("\n// Dispatch hands the call m holds to the handler. It fails, calling nobody,\n")
-	w("// when the command is none of these or the request misses a required field.\n")
+	w("// when the command is none of these (kvpack.ErrUnknownCommand) or the request\n// misses a required field.\n")
 	w("func (s *%s) Dispatch(ctx context.Context, m *kvpack.Message) error {\n\tswitch m.Command {\n", sv.server)
 	for _, b := range cmds {
 		w("\tcase %s:\n\t\tmsg := new(%s)\n", numConst(b), sv.msg[b.Name])
 		w("\t\tif err := msg.Request.Unpack(m); err != nil {\n\t\t\treturn err\n\t\t}\n")
 		w("\t\ts.Handler.On%s(ctx, msg)\n", camel(b.Name))
 	}
-	w("\tdefault:\n\t\treturn fmt.Errorf(\"unknown command %%d\", m.Command)\n\t}\n\treturn nil\n}\n")
+	w("\tdefault:\n\t\treturn fmt.Errorf(\"%%w %%d\", kvpack.ErrUnknownCommand, m.Command)\n\t}\n\treturn nil\n}\n")
 }
 
 // GoHandler generates the skeleton of the handler an application writes

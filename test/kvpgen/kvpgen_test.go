@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -1172,7 +1173,7 @@ func TestServer(t *testing.T) {
 
 	// a command that is none of these, and a request with a required field
 	// missing: nobody is called
-	if _, err := call(kvpack.New(99)); err == nil || err.Error() != "unknown command 99" {
+	if _, err := call(kvpack.New(99)); !errors.Is(err, kvpack.ErrUnknownCommand) || err.Error() != "unknown command 99" {
 		t.Errorf("unknown command: %v", err)
 	}
 	if _, err := call(kvpack.New(api.CmdLogin).AddText(1, "bob")); err == nil || err.Error() != "login: missing password" {

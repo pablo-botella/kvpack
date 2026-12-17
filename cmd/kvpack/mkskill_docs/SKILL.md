@@ -263,7 +263,8 @@ functions follow it. Types are named only in sections with no side.
   unpacks the request into it and calls the application's handler,
   `On<Command>`; replying is the handler's job, with the message and the
   context (the caller's, passed through untouched). Nobody is called for
-  an unknown command or a missing required field. The multiplexer takes the
+  an unknown command (in Go `errors.Is(err, kvpack.ErrUnknownCommand)`, in C
+  `KVP_E_NOT_FOUND`) or a missing required field. The multiplexer takes the
   command by its number alone: whoever serves several services finds the
   service by the id in the high 16 bits, takes the id out before
   dispatching and puts it back in the reply (the kvrpc servers

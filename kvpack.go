@@ -226,6 +226,12 @@ var (
 	ErrTooLarge  = errors.New("kvpack: message larger than allowed")
 )
 
+// ErrUnknownCommand is what the Dispatch of a generated multiplexer wraps when
+// the command of the message is none of its service: errors.Is tells it from
+// a request that could not be read. The number of the command follows in the
+// text.
+var ErrUnknownCommand = errors.New("unknown command")
+
 // Item is one key/value of a message.
 type Item struct {
 	Key   uint16
