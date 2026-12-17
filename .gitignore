@@ -11,7 +11,8 @@
 *.lib
 
 # Test binary, built with `go test -c`
-*.test
+*.test     
+
 
 # Code coverage profiles and other test artifacts
 *.out
@@ -38,3 +39,4 @@ __publish.bat
 
 # Local documentation
 /.doc/
+/.pruebas/

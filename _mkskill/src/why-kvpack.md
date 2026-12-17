@@ -12,8 +12,9 @@ recognised standard.
 
 It may suit a project that needs:
 
-- **Simple for Harbour, and equal to Go and C.** One format, a reader and a
-  writer in each language, and tests that pin the same bytes in all three.
+- **Simple for Harbour and Xbase++/ot4xb, and equal to Go and C.** One format, a
+  reader and a writer in each language (in Xbase++, those of ot4xb), and tests
+  that pin the same bytes in all of them.
 - **Query results as they come.** A table travels with its own definition
   (names, types, nulls), so no schema is written per query.
 - **A format it can maintain itself.** A 24-byte header and items of key,

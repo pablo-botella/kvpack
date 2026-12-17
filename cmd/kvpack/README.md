@@ -5,7 +5,7 @@
 Command-line companion of [kvpack](https://pkg.go.dev/github.com/pablo-botella/kvpack):
 it reads a `.kvp` declaration — the commands, replies and records of an
 application, with named, typed, numbered fields — checks it, generates the
-code that packs and unpacks those messages in **Go**, **C**, **Harbour** and **Xbase++**,
+code that packs and unpacks those messages in **Go**, **C**, **Harbour** and **Xbase++/ot4xb**,
 together with a multiplexer for the side that serves the commands and a
 call per command for the side that asks (Go and C), and validates message files
 against it.
@@ -222,7 +222,8 @@ its text. The exit code is 1 when there is a problem.
 ## See also
 
 - [kvpack](https://github.com/pablo-botella/kvpack#readme) — the format, the
-  Go package, the C and Harbour writer/reader, and the generated code
+  Go package, the C and Harbour writer/reader, the classes for Xbase++/ot4xb, and the
+  generated code
 
 ## License
 

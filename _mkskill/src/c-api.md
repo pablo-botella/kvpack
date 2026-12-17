@@ -4,7 +4,7 @@ mkskill:
   in: readme
 ---
 
-## C and Harbour
+## C, Harbour and Xbase++/ot4xb
 
 `capi/` holds the same format for programs that are not Go, and unlike a
 reader-only companion both sides **write and read**: a Harbour program or a
@@ -26,11 +26,13 @@ the Go package produces.
 - `hbkvpack.c` / `kvpack.ch` — the Harbour wrapper over the C code:
   handles released by the garbage collector, `KvpGet` returning the value
   typed by the item (numeric, string or a nested handle).
-- Xbase++ uses nothing of `capi/`: it writes and reads through classes of
-  [ot4xb](https://github.com/pablo-botella/ot4xb), which carries its own
-  writer and reader in its DLL.
-- A test per language, all three pinning the **same canonical message**:
-  `test_kvpack.c`, `test_hbkvpack.prg` and the Go test.
+- Xbase++ uses nothing of `capi/`: it writes and reads through the classes of
+  [ot4xb](https://github.com/pablo-botella/ot4xb) 1.8.2 or later, which carries
+  its own writer and reader in its DLL, and `kvpack gen -xpp` generates over them
+  the classes of a `.kvp`.
+- A test for Go, C and Harbour, all three pinning the **same canonical message**:
+  `test_kvpack.c`, `test_hbkvpack.prg` and the Go test. The generated code has
+  a canonical message of its own, pinned in the four languages.
 
 ```c
 kvp_begin(&w, buf, sizeof buf, CMD_LOGIN);

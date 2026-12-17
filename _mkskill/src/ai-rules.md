@@ -9,7 +9,7 @@ mkskill:
 - **Keys and commands are the application's.** The format assigns no
   meaning; declare them once in a `.kvp` and generate the code (see above),
   or as constants on every side (`const` in Go, `#define` in C and in a
-  `.ch` for Harbour) kept in step. Only key `0` is reserved (error text).
+  `.ch` for Harbour and Xbase++) kept in step. Only key `0` is reserved (error text).
 - **A command number is 16 bits; the other 16 are the service.** In a
   `.kvp`, `command name = N` takes 0..65535 (a record any `uint32`), and
   `service name id N` gives the id, 0 when not written. The command of a

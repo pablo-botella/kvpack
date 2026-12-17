@@ -22,8 +22,8 @@ bits; the two source files drop into any program.
 - `kvpclass.prg` — the Harbour classes over the wrapper: `TKvpWriter`,
   `TKvpReader`, and the parents of the classes generated from a `.kvp`.
 
-Xbase++ uses nothing of this folder: it writes and reads through classes of
-[ot4xb](https://github.com/pablo-botella/ot4xb).
+Xbase++ uses nothing of this folder: it writes and reads through the classes of
+[ot4xb](https://github.com/pablo-botella/ot4xb) 1.8.2 or later.
 
 ## Build and test
 

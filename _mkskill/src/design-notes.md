@@ -7,7 +7,7 @@ mkskill:
 ## Design notes
 
 **Why not JSON, gRPC or protobuf.** The consumers are a Go server and
-native clients in C and Harbour (and xBase++), one of them a
+native clients in C, Harbour and Xbase++/ot4xb, one of them a
 self-contained 32-bit Windows executable importing only system DLLs. JSON
 has no binary values and few types of its own. gRPC brings a transport and
 a runtime those clients have no use for. Protocol Buffers alone would have
@@ -74,13 +74,14 @@ to be written.
 one shape key/value pairs alone could not carry. Nesting a whole message
 as a value gives records with their own command number as the record
 kind, lists by repeating the key, and validation for free: a decoder
-applies the same rules one level down. No depth limit is needed, since
-every level costs 24 bytes of the parent's size.
+applies the same rules one level down. The depth has a limit, 64 messages
+one inside another with the outer one counted, so that a hostile message
+cannot exhaust the stack of the program that checks it.
 
 **Why key 0 is the error.** A reply either carries what was asked or says
 why not; making the error a message under a reserved key keeps the
-transport status out of the protocol and keeps C and Harbour clients to
-one code path. `NewError`/`ErrorText` and `kvp_error_text`/`KvpErrorText`
+transport status out of the protocol and keeps C, Harbour and Xbase++/ot4xb
+clients to one code path. `NewError`/`ErrorText` and `kvp_error_text`/`KvpErrorText`
 are the whole error API.
 
 **Why `uint16` keys.** 65535 keys per command is plenty, and it keeps the
@@ -97,7 +98,7 @@ allocates nothing.
 
 **Why one canonical message.** Three implementations agree because they
 are proven to, byte for byte, on a message that exercises every type; the
-Go test, the C test and the Harbour test all pin the same 89 bytes.
+Go test, the C test and the Harbour test all pin the same 104 bytes.
 
 **Why the generated server and client carry no transport.** A multiplexer
 that takes a message and calls a function, and a call that packs a request

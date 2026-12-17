@@ -22,8 +22,9 @@ mkskill:
 
 The package **encodes and decodes** — it does not own a server, a socket or
 a schema. Keys and commands are constants the application declares on each
-side (a `const` block in Go, a `.h` in C, a `.ch` in Harbour), or once in a
-`.kvp` declaration that the `kvpack` command turns into code for the three.
+side (a `const` block in Go, a `.h` in C, a `.ch` in Harbour and Xbase++), or
+once in a `.kvp` declaration that the `kvpack` command turns into code for the
+four.
 The declaration is not part of the format: the bytes are the same either way.
 
 ---

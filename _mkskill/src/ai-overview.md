@@ -7,11 +7,11 @@ mkskill:
 ## Overview
 
 `kvpack` is a tiny binary format that packs the data of a call (request or
-reply) between **Go**, **C** and **Harbour** programs: a `uint32` command
+reply) between **Go**, **C**, **Harbour** and **Xbase++/ot4xb** programs: a `uint32` command
 plus a flat list of typed key/value items (`uint16` key, `uint16` type,
 `uint32` size, value), with a crc32 over the payload. 24-byte header, 8
 bytes per item, everything aligned to 8 bytes, little-endian. No transport, nothing beyond the standard
-library of each language; code
+library of each language (ot4xb, in Xbase++); code
 generation from a `.kvp` declaration is optional. In generated code the
 command of a call is two numbers of 16 bits: the id of its service (high;
 0 when the declaration names none) and the number of the command (low).
@@ -20,10 +20,10 @@ Module: `github.com/pablo-botella/kvpack`. The package imports only the
 standard library; the `kvpack` command, in the same module, also uses
 `mkskill` for its embedded docs. The C writer/reader (ANSI C; `kvpack.c`
 allocates nothing) and the Harbour wrapper live in `capi/`; all three
-implementations are tested against the same canonical messages. Xbase++
-writes and reads through classes of ot4xb (`TKvpWriter`, `TKvpReader`), and
-`kvpack gen -xpp` generates classes over its `TKvpRequest` and
-`TKvpResponse`.
+implementations are tested against the same canonical messages. Xbase++ is
+supported through ot4xb 1.8.2 or later: it writes and reads with its classes
+`TKvpWriter` and `TKvpReader`, and `kvpack gen -xpp` generates the code the
+application needs, classes over its `TKvpRequest` and `TKvpResponse`.
 
 ```sh
 go get github.com/pablo-botella/kvpack
@@ -31,14 +31,14 @@ go get github.com/pablo-botella/kvpack
 
 ### When to use
 
-- A Go server talking to native clients (C, Harbour, xBase++) that must stay
+- A Go server talking to native clients (C, Harbour, Xbase++/ot4xb) that must stay
   dependency free, over any transport: the message is bytes (`Encode`/`WriteTo`
   out, `Decode`/`Read` in).
 - Replies that carry records and lists: nest a message as a value (`Msg`)
   and repeat the key.
 - A handful of typed fields, or query results, where JSON is too loose and
   a standard format such as Protocol Buffers has no binding for one of the
-  languages involved (Harbour).
+  languages involved (Harbour, Xbase++/ot4xb).
 
 It is an alternative for that case, not a replacement for a standard: it is
 not smaller than Protocol Buffers and has not been benchmarked. Where the

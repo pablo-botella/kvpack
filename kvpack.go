@@ -1,10 +1,10 @@
 // Package kvpack is a tiny binary format that packs the data of a call (a
-// request or its reply) between programs written in Go, C and Harbour: a
-// command number plus a flat list of typed key/value items, with a crc32
-// over the payload. No transport, no dependencies. What the keys mean is
-// the application's contract; the format only carries them, and the
+// request or its reply) between programs written in Go, C, Harbour and
+// Xbase++/ot4xb: a command number plus a flat list of typed key/value items,
+// with a crc32 over the payload. No transport, no dependencies. What the keys
+// mean is the application's contract; the format only carries them, and the
 // kvpack command (cmd/kvpack) can generate named code for them from a .kvp
-// declaration.
+// declaration. Xbase++ is supported through ot4xb 1.8.2 or later.
 //
 // A message is built with [New] and the Add* methods, turned into bytes with
 // [Message.Encode] (or [Message.WriteTo]), and read back with [Decode] (bytes

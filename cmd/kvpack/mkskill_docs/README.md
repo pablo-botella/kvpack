@@ -1,10 +1,10 @@
 # kvpack
 
 A tiny binary format that packs the data of a call — a request or its
-reply — between programs written in **Go**, **C** and **Harbour**: a
-command number plus a flat list of typed key/value items, with a crc32 over
-the payload. No transport, and nothing beyond the standard library of each
-language: what the keys mean is the
+reply — between programs written in **Go**, **C**, **Harbour** and
+**Xbase++/ot4xb**: a command number plus a flat list of typed key/value items, with
+a crc32 over the payload. No transport, and nothing beyond the standard
+library of each language (ot4xb, in Xbase++): what the keys mean is the
 application's contract, the format only carries them.
 
 ```sh
@@ -27,16 +27,22 @@ go get github.com/pablo-botella/kvpack
   anything back. A message that decodes is a well-formed message.
 - **Error replies are messages** — key 0 carries a text; the transport status
   stays out of it.
-- **Three implementations, one set of bytes** — the Go package here, an ANSI C
-  writer/reader and a Harbour wrapper in `capi/`, each tested against the same
-  canonical message. All three write and read.
+- **One set of bytes in every language** — the Go package here, an ANSI C
+  writer/reader and a Harbour wrapper in `capi/`, and the Xbase++ classes of
+  ot4xb. All of them write and read, and the tests pin the bytes.
+- **Xbase++/ot4xb** — Xbase++ is supported with
+  [ot4xb](https://github.com/pablo-botella/ot4xb) 1.8.2 or later, which
+  carries the classes that write and read the messages. `kvpack gen -xpp`
+  generates the code the application needs: a class for each request, reply
+  and record.
 - **Any transport** — a message is bytes: an HTTP body, a socket, a file.
   `Read` takes exactly one from a stream, bounded.
 - **Names when you want them** — declare commands, replies and records once
   in a `.kvp` file and the `kvpack` command generates Go structs, C structs,
   Harbour classes and Xbase++ classes (over ot4xb)
   that pack, unpack and check required fields. The classes of both are used in
-  the same way.
+  the same way; they do not cover tuples yet, nor every kind of list (see
+  [Declarations and generated code](#declarations-and-generated-code)).
 - **Both ends of a call, still with no transport** — from the same file it
   generates a multiplexer for the side that serves (it finds the command of
   a message and calls the application's handler) and a call per command for
@@ -54,7 +60,7 @@ go get github.com/pablo-botella/kvpack
 - [Carrying a message](#carrying-a-message)
 - [Declarations and generated code](#declarations-and-generated-code)
 - [Binary format](#binary-format)
-- [C and Harbour](#c-and-harbour)
+- [C, Harbour and Xbase++/ot4xb](#c-harbour-and-xbaseot4xb)
 - [Design notes](#design-notes)
 - [License](#license)
 
@@ -68,8 +74,9 @@ recognised standard.
 
 It may suit a project that needs:
 
-- **Simple for Harbour, and equal to Go and C.** One format, a reader and a
-  writer in each language, and tests that pin the same bytes in all three.
+- **Simple for Harbour and Xbase++/ot4xb, and equal to Go and C.** One format, a
+  reader and a writer in each language (in Xbase++, those of ot4xb), and tests
+  that pin the same bytes in all of them.
 - **Query results as they come.** A table travels with its own definition
   (names, types, nulls), so no schema is written per query.
 - **A format it can maintain itself.** A 24-byte header and items of key,
@@ -105,8 +112,9 @@ the narrower case it was written for, and it is easy to keep.
 
 The package **encodes and decodes** — it does not own a server, a socket or
 a schema. Keys and commands are constants the application declares on each
-side (a `const` block in Go, a `.h` in C, a `.ch` in Harbour), or once in a
-`.kvp` declaration that the `kvpack` command turns into code for the three.
+side (a `const` block in Go, a `.h` in C, a `.ch` in Harbour and Xbase++), or
+once in a `.kvp` declaration that the `kvpack` command turns into code for the
+four.
 The declaration is not part of the format: the bytes are the same either way.
 
 ---
@@ -931,7 +939,7 @@ f6a0c61f 00000000                                   crc, reserved
 
 ---
 
-## C and Harbour
+## C, Harbour and Xbase++/ot4xb
 
 `capi/` holds the same format for programs that are not Go, and unlike a
 reader-only companion both sides **write and read**: a Harbour program or a
@@ -953,11 +961,13 @@ the Go package produces.
 - `hbkvpack.c` / `kvpack.ch` — the Harbour wrapper over the C code:
   handles released by the garbage collector, `KvpGet` returning the value
   typed by the item (numeric, string or a nested handle).
-- Xbase++ uses nothing of `capi/`: it writes and reads through classes of
-  [ot4xb](https://github.com/pablo-botella/ot4xb), which carries its own
-  writer and reader in its DLL.
-- A test per language, all three pinning the **same canonical message**:
-  `test_kvpack.c`, `test_hbkvpack.prg` and the Go test.
+- Xbase++ uses nothing of `capi/`: it writes and reads through the classes of
+  [ot4xb](https://github.com/pablo-botella/ot4xb) 1.8.2 or later, which carries
+  its own writer and reader in its DLL, and `kvpack gen -xpp` generates over them
+  the classes of a `.kvp`.
+- A test for Go, C and Harbour, all three pinning the **same canonical message**:
+  `test_kvpack.c`, `test_hbkvpack.prg` and the Go test. The generated code has
+  a canonical message of its own, pinned in the four languages.
 
 ```c
 kvp_begin(&w, buf, sizeof buf, CMD_LOGIN);
@@ -988,7 +998,7 @@ Build and the full function list are in [`capi/README.md`](capi/README.md).
 ## Design notes
 
 **Why not JSON, gRPC or protobuf.** The consumers are a Go server and
-native clients in C and Harbour (and xBase++), one of them a
+native clients in C, Harbour and Xbase++/ot4xb, one of them a
 self-contained 32-bit Windows executable importing only system DLLs. JSON
 has no binary values and few types of its own. gRPC brings a transport and
 a runtime those clients have no use for. Protocol Buffers alone would have
@@ -1055,13 +1065,14 @@ to be written.
 one shape key/value pairs alone could not carry. Nesting a whole message
 as a value gives records with their own command number as the record
 kind, lists by repeating the key, and validation for free: a decoder
-applies the same rules one level down. No depth limit is needed, since
-every level costs 24 bytes of the parent's size.
+applies the same rules one level down. The depth has a limit, 64 messages
+one inside another with the outer one counted, so that a hostile message
+cannot exhaust the stack of the program that checks it.
 
 **Why key 0 is the error.** A reply either carries what was asked or says
 why not; making the error a message under a reserved key keeps the
-transport status out of the protocol and keeps C and Harbour clients to
-one code path. `NewError`/`ErrorText` and `kvp_error_text`/`KvpErrorText`
+transport status out of the protocol and keeps C, Harbour and Xbase++/ot4xb
+clients to one code path. `NewError`/`ErrorText` and `kvp_error_text`/`KvpErrorText`
 are the whole error API.
 
 **Why `uint16` keys.** 65535 keys per command is plenty, and it keeps the
@@ -1078,7 +1089,7 @@ allocates nothing.
 
 **Why one canonical message.** Three implementations agree because they
 are proven to, byte for byte, on a message that exercises every type; the
-Go test, the C test and the Harbour test all pin the same 89 bytes.
+Go test, the C test and the Harbour test all pin the same 104 bytes.
 
 **Why the generated server and client carry no transport.** A multiplexer
 that takes a message and calls a function, and a call that packs a request
