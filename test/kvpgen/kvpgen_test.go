@@ -784,7 +784,7 @@ func TestZeroTime(t *testing.T) {
 }
 
 // A service is the commands of a declaration under a name.
-func TestService(t *testing.T) {
+func TestServiceClass(t *testing.T) {
 	f, err := schema.Parse("t.kvp", strings.NewReader("service sqlbk\ncommand query = 1\n sql text = 1"))
 	if err != nil || f.Service != "sqlbk" {
 		t.Fatalf("%v %+v", err, f)
@@ -1336,6 +1336,52 @@ func TestServiceIDGenerated(t *testing.T) {
 	}
 }
 
+// The class a server in Xbase++ inherits from: the commands that have classes,
+// the id of the service, and a name nobody else can have.
+func TestPrgService(t *testing.T) {
+	parse := func(decl string) *schema.File {
+		f, err := schema.Parse("t.kvp", strings.NewReader(decl))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f
+	}
+	f := parse("service shop id 0x00F0\ncommand a = 1\ncommand b = 2\n x int64 = 1 list\nreply a\n y text = 1")
+	files, missing, err := gen.Xbase(f, "shop", false)
+	if err != nil || len(missing) != 1 || files[len(files)-1].Name != "shop_service.prg" {
+		t.Fatal(files, missing, err)
+	}
+	prg := string(files[len(files)-1].Text)
+	for _, want := range []string{"CLASS shop_service\r\n", "PROPERTY  n_service IS CONSTANT  240\r\n", "::on_a( o:req , o:res )\r\n", "// shop_a_request , shop_a_response\r\n"} {
+		if !strings.Contains(prg, want) {
+			t.Errorf("no %q in\n%s", want, prg)
+		}
+	}
+	if strings.Contains(prg, "on_b") {
+		t.Error("the service has a command that has no classes")
+	}
+	files, _, err = gen.Harbour(f, "shop", false)
+	if err != nil || files[len(files)-1].Name != "shop_service.prg" {
+		t.Fatal(files, err)
+	}
+	prg = string(files[len(files)-1].Text)
+	for _, want := range []string{"CREATE CLASS shop_service\n", "ACCESS n_service INLINE 240\n", "::on_a( o:req , o:res )\n", "__objHasMsg( Self , \"on_a\" )"} {
+		if !strings.Contains(prg, want) {
+			t.Errorf("no %q in\n%s", want, prg)
+		}
+	}
+	if strings.Contains(prg, "on_b") {
+		t.Error("the Harbour service has a command that has no classes")
+	}
+	if prg := string(classesText(t, gen.Xbase, parse("record a = 1\n x text = 1"), "t")); strings.Contains(prg, "t_service") {
+		t.Error("a service with no commands")
+	}
+	_, _, err = gen.Xbase(parse("command service = 1"), "t", false)
+	if err == nil || !strings.Contains(err.Error(), "the Xbase++ class t_service of the server has the name of a class of command service") {
+		t.Error(err)
+	}
+}
+
 // The classes of Harbour and Xbase++: those in hb and xpp are the ones the
 // generator gives, and what TKvpReader cannot read yet is left out and named.
 // Regenerate them in this folder with
@@ -1361,7 +1407,8 @@ func TestClassesFresh(t *testing.T) {
 				t.Errorf("%s/%s is stale: regenerate it (see the comment of this test)", folder, f.Name)
 			}
 		}
-		if want := []string{"api_login.prg", "api_heartbeat.prg", "api_records.prg"}; !reflect.DeepEqual(names, want) {
+		want := []string{"api_login.prg", "api_heartbeat.prg", "api_records.prg", "api_service.prg"}
+		if !reflect.DeepEqual(names, want) {
 			t.Errorf("%s: files %q, want %q", folder, names, want)
 		}
 		if want := []string{"command query: field rows of reply query is a tupleset", "command every: field l_int64 of command every is a list of int64"}; !reflect.DeepEqual(missing, want) {

@@ -31,6 +31,9 @@ type prgLang struct {
 	taken func(bl *schema.Block, name string) bool
 	call  func(w func(string, ...any), f *schema.File, b *schema.Block, c prgNames)
 	block func(w func(string, ...any), f *schema.File, tn names, bl *schema.Block, cls string, ansi bool)
+	// service writes the class cls that a server inherits from, with those
+	// commands; nil when the language has none yet
+	service func(w func(string, ...any), f *schema.File, cls string, cmds []*schema.Block, calls map[*schema.Block]prgNames)
 }
 
 // prgParent is the class a block inherits from, "" for a record.
@@ -74,7 +77,8 @@ func (l *prgLang) usage() string {
 // and <prefix>_records.prg, with a class per record. A field is a variable,
 // its name after __, with an access and an assign method of its name; with
 // ansi, a text has another one, its name and _a. A field that is not set, or a
-// null, is NIL.
+// null, is NIL. And, where there is one, <prefix>_service.prg, with the class
+// a server inherits from.
 //
 // TKvpReader does not read every type yet (see prgMissing): what needs one of
 // those is left out, and missing says what and why, a line for each.
@@ -137,6 +141,13 @@ func prgClasses(f *schema.File, prefix string, l *prgLang) (files []PrgFile, mis
 		}
 	}
 
+	svc := prefix + "_service"
+	if l.service != nil && len(f.Commands()) > 0 {
+		if o, ok := taken[strings.ToUpper(svc)]; ok {
+			return nil, nil, fmt.Errorf("%s: the %s class %s of the server has the name of %s", f.Name, l.label, svc, o)
+		}
+	}
+
 	add := func(name, text string) {
 		if l.crlf {
 			text = strings.ReplaceAll(text, "\n", "\r\n")
@@ -146,6 +157,7 @@ func prgClasses(f *schema.File, prefix string, l *prgLang) (files []PrgFile, mis
 	start := "// " + header(f) + "\n#include \"" + l.include + "\"\n" + prgRule
 	recName := prefix + "_records.prg"
 
+	var written []*schema.Block
 	for _, b := range f.Commands() {
 		c := calls[b]
 		if c.call+".prg" == recName && len(f.Records()) > 0 {
@@ -171,6 +183,7 @@ func prgClasses(f *schema.File, prefix string, l *prgLang) (files []PrgFile, mis
 			w("%s", prgRule)
 		}
 		add(c.call+".prg", sb.String())
+		written = append(written, b)
 	}
 
 	var sb strings.Builder
@@ -188,6 +201,14 @@ func prgClasses(f *schema.File, prefix string, l *prgLang) (files []PrgFile, mis
 	}
 	if some {
 		add(recName, sb.String())
+	}
+
+	if l.service != nil && len(written) > 0 {
+		sb.Reset()
+		w("%s", start)
+		l.service(w, f, svc, written, calls)
+		w("%s", prgRule)
+		add(svc+".prg", sb.String())
 	}
 	return files, missing, nil
 }

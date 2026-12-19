@@ -53,7 +53,7 @@ func Xbase(f *schema.File, prefix string, ansi bool) (files []PrgFile, missing [
 		taken: func(bl *schema.Block, name string) bool {
 			return xbKeywords[name] || xbmRefused[name] || xbmReserved[name]
 		},
-		call: xbmCall, block: xbmBlock,
+		call: xbmCall, block: xbmBlock, service: xbmService,
 	})
 }
 
@@ -80,6 +80,44 @@ func xbmCall(w func(string, ...any), f *schema.File, b *schema.Block, c prgNames
 		w("         ::res := TKvpResponse():new( %s )\n", prgNew(f, b))
 	}
 	w("         return Self\nENDCLASS\n")
+}
+
+// xbmService writes the class a server inherits from: it takes the bytes of a
+// request, calls the method of its command and gives the bytes of the reply.
+func xbmService(w func(string, ...any), f *schema.File, cls string, cmds []*schema.Block, calls map[*schema.Block]prgNames) {
+	width := 0
+	for _, b := range cmds {
+		width = max(width, len(b.Name))
+	}
+	w("// The server side of %s. Inherit from this class and declare a method for each command:\n//\n", serviceWhat(f))
+	for _, b := range cmds {
+		c := calls[b]
+		res := c.res
+		if c.reply == nil {
+			res = "TKvpResponse, with no fields"
+		}
+		w("//    INLINE METHOD on_%-*s( req , res )    // %s , %s\n", width, b.Name, c.req, res)
+	}
+	w("//\n// The method reads req and fills res, or sets res:cError to reply an error; the reply is sent when it returns.\n")
+	w("// A command whose method is not declared is an unknown command for the client.\n%s", prgRule)
+	w("CLASS %s\n   EXPORTED:\n", cls)
+	w("      PROPERTY  n_service IS CONSTANT  %d\n", f.ServiceID)
+	w("%s%s", xbmInitClass, xbmLine)
+	w("      // Takes the call nCommand with the message cRequest, and leaves in cReply the message of its reply. lExecuted is\n")
+	w("      // .t. from the moment the method is called. Returns 0, or an error: -8 when there is no such command\n")
+	w("      INLINE METHOD __kvp_dispatch( nCommand , cRequest , cReply , lExecuted )\n")
+	w("         local o , nError := -8\n         cReply    := NIL\n         lExecuted := .f.\n")
+	for i, b := range cmds {
+		word := "if"
+		if i > 0 {
+			word = "elseif"
+		}
+		w("         %s nCommand == %d .and. ismethod( self , \"on_%s\" )\n", word, b.Number, b.Name)
+		w("            o      := %s():new()\n            nError := o:req:set_message( cRequest )\n", calls[b].call)
+		w("            if nError == 0\n               lExecuted := .t.\n               ::on_%s( o:req , o:res )\n            end\n", b.Name)
+	}
+	w("         end\n         if lExecuted\n            cReply := o:res:get_message()\n            nError := o:res:nError\n         end\n")
+	w("         return nError\nENDCLASS\n")
 }
 
 // xbmEmpty is the empty value of the type of a field.

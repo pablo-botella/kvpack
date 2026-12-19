@@ -9,6 +9,7 @@ test_hb.prg
 api_login.prg
 api_heartbeat.prg
 api_records.prg
+api_service.prg
 api_every.prg
 ../../../../capi/kvpack.c
 ../../../../capi/hbkvpack.c

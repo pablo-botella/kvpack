@@ -690,7 +690,41 @@ Text is UTF-8. With `-genansimethods` each text has another method, its name and
 Not everything is there yet: a `tupleset`, and lists of anything but `text`,
 `int32` and records, are not supported. A command or a record that has one is
 not written, and `kvpack gen` says which and fails after writing the rest.
-Only the messages are generated: no server side nor client.
+
+The client needs nothing else: the class of a command has its `req` and its
+`res`. For the server side `<prefix>_service.prg` has the class a server
+inherits from, which declares a method for each command. In Xbase++:
+
+```xbase
+CLASS my_api FROM api_service
+   EXPORTED:
+      INLINE METHOD on_login( req , res )
+         if req:password == "secret"
+            res:name := "Hello " + req:user
+         else
+            res:cError := "wrong password"
+         end
+         return NIL
+ENDCLASS
+```
+
+Whoever received the message calls `__kvp_dispatch( nCommand , cRequest , @cReply ,
+@lExecuted )`, which returns 0 and the bytes of the reply, or an error: -8 when
+the command is none of the declaration or its method is not declared.
+`lExecuted` says whether the method was called. The server of
+[kvrpc](https://github.com/pablo-botella/kvrpc) for Xbase++ and for Harbour does it.
+
+In Harbour the class is the same, and a method is declared in its own way:
+
+```xbase
+CREATE CLASS my_api INHERIT api_service
+   METHOD on_login( req , res )
+ENDCLASS
+
+METHOD on_login( req , res ) CLASS my_api
+   res:name := "Hello " + req:user
+   return NIL
+```
 
 Field names that a class cannot take are refused: in Xbase++ the words of the
 language (`if`, `next`, `step`, `field`, `in`, `to`, `nil`, `request`...), in Harbour
@@ -724,7 +758,7 @@ multiplexer of its service and puts the id back in the reply. The servers of
 these calls, do exactly that. The generated code gives
 the id as a constant: `ServiceID` in Go, `<PREFIX>_SERVICE_ID` in C,
 and in Harbour and Xbase++ `n_service` of the class of each command, when
-the id is not 0.
+the id is not 0, and of `<prefix>_service` always.
 
 | | handler | message | multiplexer |
 |---|---|---|---|

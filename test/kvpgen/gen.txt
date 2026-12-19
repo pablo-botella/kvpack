@@ -85,6 +85,7 @@ call it by its name.
                            hb/api_records.prg
     -xpp xpp               xpp/api_login.prg, ...       the Xbase++ classes, the same
                            xpp/api_records.prg
+                           hb/api_service.prg, xpp/api_service.prg    the class a server inherits from
 
    Those classes have the same names in Harbour and in Xbase++, and are used in
    the same way. With -genansimethods each text has another member, its name and

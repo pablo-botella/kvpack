@@ -93,8 +93,11 @@ functions follow it. Types are named only in sections with no side.
   a `TKvpReader`. An optional field not set is `NIL` and any other value is sent, a
   zero or `""` too. Not supported yet: a `tupleset`, and lists of anything but `text`,
   `int32` and records; a command or record that has one is not written and
-  `kvpack gen` fails naming it after writing the rest. No server side, client
-  or handler skeleton is generated. Refused as field names: in Xbase++ its
+  `kvpack gen` fails naming it after writing the rest.
+  `<prefix>_service.prg` has the class a server inherits from: declare in yours
+  `on_<command>( req , res )` per command, which fills `res` or sets `res:cError`;
+  `__kvp_dispatch( nCommand , cRequest , @cReply , @lExecuted )` --> 0 or an error
+  (-8 unknown command) calls it. No handler skeleton is generated. Refused as field names: in Xbase++ its
   words (`if`, `next`, `step`, `is`, `request`, ...) and in Harbour `if`, `iif`, `local` and
   `nil`; `classname`,
   `classobject`, `isderivedfrom`, `new`, `init`, `initclass`, the members of the two

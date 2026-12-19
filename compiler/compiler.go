@@ -49,7 +49,8 @@ type Output struct {
 	Go string // the Go file; next to it, <package>_handler-go.txt
 	C  string // the C header; next to it, the .c of the same name and <prefix>_handler-c.txt
 	// Harbour and Xbase are folders that exist: the messages as classes, a
-	// .prg per command and <prefix>_records.prg. Both have the same names and
+	// .prg per command, <prefix>_records.prg and <prefix>_service.prg, the
+	// class a server inherits from. Both have the same names and
 	// are used in the same way: in Harbour over capi/kvpclass.prg, in Xbase++
 	// over ot4xb.
 	Harbour string

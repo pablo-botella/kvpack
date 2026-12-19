@@ -10,6 +10,18 @@ CLASS my_request FROM api_login_request      // an application over a generated 
 ENDCLASS
 CLASS my_response FROM TKvpResponse
 ENDCLASS
+CLASS my_service FROM api_service           // the server side: it has no on_ping
+   EXPORTED:
+      INLINE METHOD on_login( req , res )
+         if req:user == "crash"
+            res:name := req:user + 1
+         elseif empty( req:password )
+            res:cError := "no password"
+         else
+            res:name := "Hello " + req:user
+         end
+      return NIL
+ENDCLASS
 CLASS my_writer FROM TKvpWriter
 ENDCLASS
 CLASS my_reader FROM TKvpReader
@@ -25,6 +37,7 @@ procedure main()
    test_no_reply()
    test_inherit()
    test_every()
+   test_service()
    say( "kvpack classes for Xbase++: " + var2char(snChecks) + " checks, " + var2char(snFailed) + " failed" )
    errorlevel( iif( snFailed > 0 , 1 , 0 ) )
 return
@@ -39,6 +52,38 @@ static procedure check( cWhat , got , expected )
       snFailed++
       say( "FAILED " + cWhat + ": got " + var2char(got) + ", expected " + var2char(expected) )
    end
+return
+//----------------------------------------------------------------------------------------------------------------------
+static procedure test_service()
+   local o := api_login():new()
+   local sv := my_service():new()
+   local cReply := NIL , lExecuted := .f. , e , eb
+   check( "service id" , sv:n_service , 0 )
+   o:req:user     := "bob"
+   o:req:password := "secret"
+   check( "dispatch" , sv:__kvp_dispatch( 1 , o:req:get_message() , @cReply , @lExecuted ) , 0 )
+   check( "dispatch executed" , lExecuted , .t. )
+   check( "dispatch reply" , o:res:set_message( cReply ) , 0 )
+   check( "dispatch name" , o:res:name , "Hello bob" )
+   o:req:password := ""
+   check( "dispatch error" , sv:__kvp_dispatch( 1 , o:req:get_message() , @cReply , @lExecuted ) , 0 )
+   check( "dispatch error reply" , o:res:set_message( cReply ) , -11 )
+   check( "dispatch error text" , o:res:cError , "no password" )
+   check( "unknown command" , sv:__kvp_dispatch( 99 , o:req:get_message() , @cReply , @lExecuted ) , -8 )
+   check( "unknown command executed" , lExecuted , .f. )
+   check( "no method" , sv:__kvp_dispatch( 2 , o:req:get_message() , @cReply , @lExecuted ) , -8 )
+   check( "bad request" , sv:__kvp_dispatch( 1 , "nothing" , @cReply , @lExecuted ) != 0 , .t. )
+   check( "bad request executed" , lExecuted , .f. )
+   check( "bad request reply" , cReply , NIL )
+   o:req:user := "crash"
+   eb := errorblock( {|x| break(x) } )
+   BEGIN SEQUENCE
+      sv:__kvp_dispatch( 1 , o:req:get_message() , @cReply , @lExecuted )
+      check( "crash" , "nothing" , "an error" )
+   RECOVER USING e
+      check( "crash executed" , lExecuted , .t. )
+   END SEQUENCE
+   errorblock( eb )
 return
 //----------------------------------------------------------------------------------------------------------------------
 static function person( cName )

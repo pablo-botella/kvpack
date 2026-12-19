@@ -11,8 +11,9 @@
 // -c writes the header and, next to it, the .c of the same name. -go and -c
 // also write the skeleton of the handler of the server side, to copy and fill:
 // <package>_handler-go.txt and <prefix>_handler-c.txt. -hb and -xpp write the
-// messages as classes, a .prg per command and one with the records, and
-// -genansimethods adds to them each text in ANSI. -prefix starts the C, Harbour
+// messages as classes, a .prg per command and one with the records, and the
+// class a server inherits from, <prefix>_service.prg; -genansimethods adds to
+// them each text in ANSI. -prefix starts the C, Harbour
 // and Xbase++ names and -pkg is the Go package; both default to what the .kvp proposes
 // in a names section, then to the service it declares, then to its file
 // name.
@@ -46,7 +47,8 @@ gen flags:
   -c file.h     write a C header and, next to it, the .c of the same name and
                 <prefix>_handler-c.txt
   -hb folder    write the messages as Harbour classes over capi/kvpclass.prg: a
-                .prg per command, <prefix>_<command>.prg, and <prefix>_records.prg
+                .prg per command, <prefix>_<command>.prg, <prefix>_records.prg and
+                <prefix>_service.prg, the class a server inherits from
   -xpp folder   the same as Xbase++ classes over ot4xb. They have the same names
                 and are used in the same way
   -genansimethods

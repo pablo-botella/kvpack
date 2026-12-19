@@ -20,7 +20,7 @@ mkskill:
 | `-go file` | Go code, package `-pkg`, and next to it `<package>_handler-go.txt`, the skeleton of the handler of the server side |
 | `-pkg name` | Go package name (default: the one a `names` section of the `.kvp` gives, then its service, then its base name) |
 | `-c file.h` | C header, and the `.c` of the same name next to it, and `<prefix>_handler-c.txt`, the skeleton of the handler |
-| `-hb folder` | Harbour classes over `capi/kvpclass.prg`: a `.prg` per command and `<prefix>_records.prg` |
+| `-hb folder` | Harbour classes over `capi/kvpclass.prg`: a `.prg` per command, `<prefix>_records.prg` and `<prefix>_service.prg`, the class a server inherits from |
 | `-xpp folder` | The same as Xbase++ classes over ot4xb, used in the same way |
 | `-genansimethods` | With `-hb` and `-xpp`: each text has another method, its name and `_a`, with the same text in ANSI (in Harbour, the code page of the program) |
 | `-prefix p` | Prefix of the C, Harbour and Xbase++ names (default: the one a `names` section of the `.kvp` gives, then its service, then its base name) |
